@@ -115,6 +115,8 @@ export function allOrgUsers(orgTree: OrgCompany[]): OrgUser[] {
  * userCount(서버가 내려주는 메타데이터)로 정확한 수를 보여줄 수 있다.
  */
 export function departmentUserCount(department: OrgDepartment): number {
+  // 서버가 사람 기준(겸직 중복 제외)으로 센 하위 부서 포함 총원이 있으면 그것을 쓴다.
+  if (department.totalUserCount !== undefined) return department.totalUserCount;
   const own = department.userCount ?? department.users?.length ?? 0;
   return own + (department.children ?? []).reduce((sum, c) => sum + departmentUserCount(c), 0);
 }
@@ -127,7 +129,26 @@ export function departmentUserCount(department: OrgDepartment): number {
  * 실제로 보이는 인원수를 보여줘야 하기 때문. 아직 지연 로드 전인 부서만 메타데이터
  * userCount(필터와 무관한 참고용 총원)로 대체한다.
  */
+/** 이 부서와 모든 하위 부서의 사용자 목록이 화면에 로드돼 있나(지연 로드 전인 부서가 없나). */
+function subtreeFullyLoaded(department: OrgDepartment): boolean {
+  const loaded = department.userCount === undefined || department.usersLoaded;
+  return !!loaded && (department.children ?? []).every(subtreeFullyLoaded);
+}
+
+function collectUserIds(department: OrgDepartment, into: Set<string>): void {
+  (department.users ?? []).forEach((u) => into.add(String(u.id)));
+  (department.children ?? []).forEach((c) => collectUserIds(c, into));
+}
+
 export function displayDepartmentUserCount(department: OrgDepartment): number {
+  // 전부 로드돼 있으면 화면에 보이는 사람을 id 기준으로 센다(겸직자가 여러 부서에 있어도 한 명).
+  if (subtreeFullyLoaded(department)) {
+    const ids = new Set<string>();
+    collectUserIds(department, ids);
+    return ids.size;
+  }
+  // 일부만 로드된 상태: 서버가 내려준 사람 기준 총원(필터와 무관한 참고용).
+  if (department.totalUserCount !== undefined) return department.totalUserCount;
   const loaded = department.userCount === undefined || department.usersLoaded;
   const own = loaded ? (department.users?.length ?? 0) : (department.userCount ?? 0);
   return own + (department.children ?? []).reduce((sum, c) => sum + displayDepartmentUserCount(c), 0);
@@ -135,6 +156,7 @@ export function displayDepartmentUserCount(department: OrgDepartment): number {
 
 /** 회사 전체 인원수 (지연 로드 여부와 무관하게 정확). */
 export function companyUserCount(company: OrgCompany): number {
+  if (company.userCount !== undefined) return company.userCount;
   return (company.departments ?? []).reduce((sum, d) => sum + departmentUserCount(d), 0);
 }
 
@@ -200,8 +222,11 @@ export function filterDepartments(
 ): OrgDepartment[] {
   return (departments ?? [])
     .map((dept) => {
-      const children = filterDepartments(dept.children ?? [], keepUser, keepDept);
       const deptMatched = keepDept?.(dept) === true;
+      // 이름이 매칭된 부서는 하위 부서까지 통째로 유지한다.
+      const children = deptMatched
+        ? filterDepartments(dept.children ?? [], () => true, () => true)
+        : filterDepartments(dept.children ?? [], keepUser, keepDept);
       const users = deptMatched
         ? (dept.users ?? [])
         : (dept.users ?? []).filter(keepUser);
@@ -212,6 +237,17 @@ export function filterDepartments(
       // 지연 로드 아직 안 끝난 부서만 예외로 유지 (userCount가 있는데 usersLoaded가 아직 false)
       return dept.userCount !== undefined && !dept.usersLoaded;
     });
+}
+
+/**
+ * 인원이 하나도 없는 부서(하위 부서 포함 0명)를 조직도에서 뺀다.
+ * 겸직 부서처럼 직속 인원이 없는 빈 부서가 "(0)"으로 줄줄이 보이는 것을 막는다.
+ * 하위 부서에 사람이 있으면 그 부서는 유지된다.
+ */
+export function pruneEmptyDepartments(departments: OrgDepartment[]): OrgDepartment[] {
+  return (departments ?? [])
+    .map((dept) => ({ ...dept, children: pruneEmptyDepartments(dept.children ?? []) }))
+    .filter((dept) => displayDepartmentUserCount(dept) > 0);
 }
 
 /**
@@ -230,4 +266,71 @@ export function departmentPaths(departments: OrgDepartment[]): string[] {
   };
   walk(departments ?? [], '');
   return out;
+}
+
+/** 상태 변경 알림(user_status_changed)으로 고칠 수 있는 사용자 필드. */
+export type OrgUserStatusPatch = Partial<Pick<OrgUser, 'statusMessage' | 'statusNote' | 'extension' | 'deskPhone'>>;
+
+const STATUS_PATCH_KEYS = ['statusMessage', 'statusNote', 'extension', 'deskPhone'] as const;
+
+/**
+ * 알림 payload에서 실제로 바뀐 필드만 뽑는다. 값이 없는 키(undefined)는 '안 바뀜'이다.
+ * 고칠 필드가 하나도 없으면 null.
+ */
+export function pickStatusPatch(payload: Record<string, unknown> | null | undefined): OrgUserStatusPatch | null {
+  if (!payload) return null;
+  const patch: OrgUserStatusPatch = {};
+  for (const key of STATUS_PATCH_KEYS) {
+    if (!(key in payload) || payload[key] === undefined) continue;
+    const v = payload[key];
+    patch[key] = typeof v === 'string' ? v : null;
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+function applyPatch(user: OrgUser, patch: OrgUserStatusPatch): OrgUser {
+  const changed = (Object.keys(patch) as (keyof OrgUserStatusPatch)[]).some((k) => (user[k] ?? null) !== (patch[k] ?? null));
+  return changed ? { ...user, ...patch } : user;
+}
+
+/** 사용자 목록에서 한 사람만 고친다. 바뀐 게 없으면 원래 배열을 그대로 돌려준다(불필요한 리렌더 방지). */
+export function patchUserInList(users: OrgUser[] | undefined, userId: string, patch: OrgUserStatusPatch): OrgUser[] | undefined {
+  if (!Array.isArray(users)) return users;
+  let changed = false;
+  const next = users.map((u) => {
+    if (String(u.id) !== userId) return u;
+    const patched = applyPatch(u, patch);
+    if (patched !== u) changed = true;
+    return patched;
+  });
+  return changed ? next : users;
+}
+
+function patchDepartments(departments: OrgDepartment[], userId: string, patch: OrgUserStatusPatch): OrgDepartment[] {
+  let changed = false;
+  const next = departments.map((d) => {
+    const users = patchUserInList(d.users, userId, patch) ?? d.users;
+    const children = d.children ? patchDepartments(d.children, userId, patch) : d.children;
+    if (users === d.users && children === d.children) return d;
+    changed = true;
+    return { ...d, users, children };
+  });
+  return changed ? next : departments;
+}
+
+/**
+ * 조직도 트리 캐시에서 한 사람(겸직으로 여러 부서에 걸린 경우 모두)만 고친다.
+ * 조직도 전체를 다시 받지 않기 위한 것 — 바뀐 게 없으면 원래 객체를 그대로 돌려준다.
+ */
+export function patchUserInOrgTree(tree: OrgCompany[] | undefined, userId: string, patch: OrgUserStatusPatch): OrgCompany[] | undefined {
+  if (!Array.isArray(tree)) return tree;
+  let changed = false;
+  const next = tree.map((c) => {
+    if (!c.departments) return c;
+    const departments = patchDepartments(c.departments, userId, patch);
+    if (departments === c.departments) return c;
+    changed = true;
+    return { ...c, departments };
+  });
+  return changed ? next : tree;
 }

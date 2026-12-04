@@ -2,16 +2,20 @@ import { useEffect } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
-import { getSocketUrl, navigateToLogin, type Message, type Room } from '../../../api';
+import { getSocketUrl, navigateToLogin, type Message, type OrgCompany, type OrgUser, type Room } from '../../../api';
+import { patchUserInList, patchUserInOrgTree, pickStatusPatch } from '../../../utils/orgTree';
 import { useMainSocketStore } from '../../../store';
 import { playNotificationSound } from '../../../utils/notificationSound';
 import { isNotificationPopupEnabled } from '../../../utils/notificationPopup';
 import {
+  applyPresenceBatch,
   detectClientDevice,
   mergePresence,
+  onlineIdsFromPresence,
   presenceFromList,
   removePresence,
   type OnlinePresenceMap,
+  type PresenceChange,
 } from '../../../utils/presence';
 
 type MessagesPage = { messages: Message[]; nextCursor: string | null; hasMore: boolean };
@@ -54,7 +58,16 @@ export function useMainSocket({
     if (socketRef.current?.connected) return;
     const url = getSocketUrl();
     const device = detectClientDevice();
-    const s = io(url, { path: '/socket.io', auth: { token, device } });
+    const s = io(url, {
+      path: '/socket.io',
+      // presenceBatch: 접속 상태를 2초 묶음(presence_batch)으로 받겠다고 서버에 알린다(구버전 앱은 개별 이벤트).
+      auth: { token, device, presenceBatch: true },
+      // 서버 재시작 뒤 전원이 같은 순간 다시 붙지 않도록 재접속 시점을 넓게 흩뜨린다
+      // (첫 재시도 0.3~5.7초 사이 무작위, 이후 최대 30초).
+      reconnectionDelay: 3000,
+      reconnectionDelayMax: 30000,
+      randomizationFactor: 0.9,
+    });
     socketRef.current = s;
     s.on('connect_error', (err: { message?: string }) => {
       if (err?.message?.includes('invalid token')) {
@@ -182,6 +195,15 @@ export function useMainSocket({
       setOnlinePresence(map);
       setOnlineUserIds(new Set(Object.keys(map).filter((id) => map[id].desktop || map[id].mobile)));
     });
+    s.on('presence_batch', (payload?: { changes?: PresenceChange[] }) => {
+      const changes = payload?.changes;
+      if (!Array.isArray(changes) || changes.length === 0) return;
+      setOnlinePresence((prev) => {
+        const next = applyPresenceBatch(prev, changes);
+        if (next !== prev) setOnlineUserIds(onlineIdsFromPresence(next));
+        return next;
+      });
+    });
     s.on('user_online', (payload: {
       userId?: string;
       userName?: string | null;
@@ -250,11 +272,20 @@ export function useMainSocket({
         new Notification(title, { body });
       }
     });
-    s.on('connect', () => {
-      s.emit('get_online_list');
-    });
-    s.on('user_status_changed', () => {
-      queryClient.invalidateQueries({ queryKey: ['org'] });
+    // 접속 목록(online_list)은 서버가 연결될 때마다 먼저 보내 주므로 따로 요청하지 않는다
+    // (재접속이 몰릴 때 전체 목록이 두 번씩 오가던 것을 줄인다).
+    // 누군가 상태 메시지·내선 등을 바꿀 때마다 조직도 전체를 다시 받으면, 접속자 수만큼
+    // 조직도 요청이 서버로 몰린다(1,000명이면 한 번에 1,000건). 서버가 바뀐 값을 실어 보내므로
+    // 갖고 있는 캐시에서 그 사람만 고친다. 부서 이동처럼 구조가 바뀐 경우에만 다시 받는다.
+    s.on('user_status_changed', (payload?: Record<string, unknown>) => {
+      const userId = payload?.userId != null ? String(payload.userId) : '';
+      const patch = pickStatusPatch(payload);
+      if (!userId || !patch || payload?.departmentId !== undefined) {
+        queryClient.invalidateQueries({ queryKey: ['org'] });
+        return;
+      }
+      queryClient.setQueriesData<OrgCompany[]>({ queryKey: ['org', 'tree'] }, (old) => patchUserInOrgTree(old, userId, patch));
+      queryClient.setQueriesData<OrgUser[]>({ queryKey: ['org', 'department-users'] }, (old) => patchUserInList(old, userId, patch));
     });
     s.on('member_left', () => {
       queryClient.refetchQueries({ queryKey: ['rooms'] });

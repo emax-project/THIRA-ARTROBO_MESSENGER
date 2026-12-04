@@ -185,7 +185,7 @@ export type LoginResponse =
   | { mfaSetupRequired: true; mfaRequired?: undefined; mfaToken: string };
 export type MfaStatus = { enabled: boolean; required: boolean; recoveryCodesLeft: number };
 
-export type User = { id: string; email: string; name: string; phone?: string | null; extension?: string | null; deskPhone?: string | null; jobTitle?: string | null; createdAt?: string; isAdmin?: boolean; statusMessage?: string | null; statusNote?: string | null; notepad?: string | null; avatarUrl?: string; mustChangePassword?: boolean };
+export type User = { id: string; email: string; name: string; phone?: string | null; extension?: string | null; deskPhone?: string | null; jobTitle?: string | null; createdAt?: string; isAdmin?: boolean; isRootAdmin?: boolean; isAuditor?: boolean; statusMessage?: string | null; statusNote?: string | null; notepad?: string | null; avatarUrl?: string; mustChangePassword?: boolean };
 
 export type UserAffiliation = {
   departmentId: string;
@@ -242,6 +242,8 @@ export type OrgDepartment = {
    * orgApi.tree()(전체 로드)로 받은 트리에는 없고, users.length를 그대로 쓰면 된다.
    */
   userCount?: number;
+  /** 하위 부서까지 합친 인원수(사람 기준, 겸직 중복 제외). treeShallow 트리에만 있다. */
+  totalUserCount?: number;
   /**
    * userCount와 짝을 이루는 필드(Main.tsx가 채움): 이 부서의 지연 로드가 실제로 끝났는지.
    * "users.length === 0"만으로는 로딩 중인지 필터(예: 온라인만 보기)로 걸러진 건지 구분이
@@ -249,7 +251,13 @@ export type OrgDepartment = {
    */
   usersLoaded?: boolean;
 };
-export type OrgCompany = { id: string; name: string; departments: OrgDepartment[] };
+export type OrgCompany = {
+  id: string;
+  name: string;
+  departments: OrgDepartment[];
+  /** 회사 전체 인원수(사람 기준, 겸직 중복 제외). orgApi.treeShallow()로 받은 트리에만 있다. */
+  userCount?: number;
+};
 
 export type ReactionGroup = { emoji: string; count: number; userIds: string[] };
 
@@ -461,6 +469,29 @@ export const usersApi = {
   /** 2차 인증 초기화 (관리자 전용) — 인증 앱을 잃어버린 사용자용. 대상 사용자의 세션은 모두 끊긴다. */
   resetMfa: (id: string) =>
     api.post(`/users/${id}/reset-mfa`, {}) as Promise<{ ok: boolean; name: string; email: string; wasEnabled: boolean }>,
+  /** 관리자 계정 목록 (관리자 전용) — rootIds: 최초 관리자(해제 불가), grantedIds: 권한을 부여받은 계정 */
+  adminList: () => api.get('/users/admins') as Promise<{
+    rootIds: string[];
+    grantedIds: string[];
+    /** 감사 권한을 부여받은 계정 */
+    auditIds?: string[];
+    /** 사용이 중지된 계정 */
+    disabledIds?: string[];
+    /** 로그인 연속 실패 등으로 잠긴 계정 */
+    lockedIds?: string[];
+  }>,
+  /** 계정 사용 중지·재개 (관리자 전용). 중지하면 로그인이 막히고 접속 중인 세션이 끊긴다. */
+  setDisabled: (id: string, disabled: boolean) =>
+    api.put(`/users/${id}/disabled`, { disabled }) as Promise<{ ok: boolean; id: string; name: string; email: string; disabled: boolean }>,
+  /** 잠긴 계정 강제 해제 (관리자 전용) */
+  unlock: (id: string) =>
+    api.post(`/users/${id}/unlock`, {}) as Promise<{ ok: boolean; id: string; name: string; email: string; wasLocked: boolean }>,
+  /** 관리자 권한 부여·해제 (최초 관리자 전용) */
+  setAdmin: (id: string, admin: boolean) =>
+    api.put(`/users/${id}/admin`, { admin }) as Promise<{ ok: boolean; id: string; name: string; email: string; admin: boolean }>,
+  /** 감사 권한 부여·해제 (최초 관리자 전용). 관리자 권한과 별개다. */
+  setAudit: (id: string, audit: boolean) =>
+    api.put(`/users/${id}/audit`, { audit }) as Promise<{ ok: boolean; id: string; name: string; email: string; audit: boolean }>,
   /** 삭제 시 함께 사라지는 데이터 (관리자 전용) */
   deleteImpact: (id: string) => api.get(`/users/${id}/impact`) as Promise<UserDeleteImpact>,
   /**
@@ -553,6 +584,8 @@ export type DepartmentItem = {
   depth: number;
   /** '본부 > 팀 > 파트' 전체 경로 */
   path: string;
+  /** true면 삭제하지 않고 조직도·수신자 선택 등에서만 하위 부서까지 가린 상태 */
+  hidden: boolean;
 };
 
 export type JobTitleItem = {
@@ -578,6 +611,9 @@ export type UserDeleteImpact = {
 
 export const orgApi = {
   tree: () => api.get('/org/tree') as Promise<OrgCompany[]>,
+  /** 관리자 전용: 숨긴 부서도 그대로 포함한 전체 트리. 숨긴 부서 소속 인원도 관리할 수 있도록
+   *  사용자 관리 화면에서만 쓴다(관리자가 아니면 서버가 일반 tree()와 동일하게 숨긴 부서를 뺀다). */
+  treeAll: () => api.get('/org/tree?includeHidden=1') as Promise<OrgCompany[]>,
   /** 부서 구조 + 인원수만 가벼운 트리로. 사용자 목록은 departmentUsers()로 부서별 지연 로드. */
   treeShallow: () => api.get('/org/tree?shallow=1') as Promise<OrgCompany[]>,
   /** 부서를 펼칠 때 그 부서(하위 부서 제외) 소속 사용자 목록을 가져온다. */
@@ -605,6 +641,9 @@ export const orgApi = {
   /** 같은 상위 부서 안에서 순번을 한 칸 이동한다. */
   reorderDepartment: (id: string, direction: 'up' | 'down') =>
     api.put(`/org/departments/${id}/order`, { direction }) as Promise<{ moved: boolean }>,
+  /** 삭제 대신 숨기기/보이기. 숨기면 하위 부서까지 통째로 조직도·수신자 선택 등에서 빠진다. */
+  setDepartmentHidden: (id: string, hidden: boolean) =>
+    api.put(`/org/departments/${id}/hidden`, { hidden }) as Promise<{ id: string; hidden: boolean }>,
   moveDepartment: (id: string, parentId: string | null) =>
     api.put(`/org/departments/${id}`, { parentId }) as Promise<{
       id: string;
@@ -658,19 +697,30 @@ export type FileTransferPolicy = {
   blockedExtensions: string[];
   allowedExtensions: string[];
 };
+/** 보관 기간(일). 0이면 영구 보관 */
+export type RetentionPolicy = {
+  messageDays: number;
+  fileAuditDays: number;
+  auditAccessDays: number;
+};
+
 export type SecurityPolicy = {
   /** 입력이 없으면 화면을 잠그는 시간(분). 0이면 사용 안 함 */
   screenLockMinutes: number;
   twoFactor: 'optional' | 'required';
   /** 동시에 열 수 있는 대화창 수. 0이면 제한 없음 */
   maxChatWindows: number;
+  retention: RetentionPolicy;
   fileTransfer: FileTransferPolicy;
   alwaysBlockedExtensions: string[];
+  /** 서버에 저장 시 암호화 키가 설정되어 대화·첨부 파일이 암호화되는지 */
+  encryptionEnabled?: boolean;
 };
 export type SecurityPolicyPatch = {
   screenLockMinutes?: number;
   twoFactor?: 'optional' | 'required';
   maxChatWindows?: number;
+  retention?: Partial<RetentionPolicy>;
   fileTransfer?: Partial<FileTransferPolicy>;
 };
 export type FileAuditEntry = {
@@ -691,7 +741,8 @@ export type GroupwareSsoSetting = { enabled: boolean; path: string };
 
 export const ssoApi = {
   /** 로그인한 사용자 본인의 그룹웨어 SSO 1회용 토큰 발급(유효 약 60초) */
-  createToken: () => api.post('/sso/token', {}) as Promise<{ token: string; expiresIn: number }>,
+  createToken: (redirect?: string) =>
+    api.post('/sso/token', redirect ? { redirect } : {}) as Promise<{ token: string; expiresIn: number; mode?: 'ticket' }>,
 };
 
 export const appSettingsApi = {
@@ -851,8 +902,8 @@ export const filesApi = {
       headers: authHeaders(),
     });
     if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error((data as { error?: string }).error || res.statusText);
+      const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      throw Object.assign(new Error(data.error || res.statusText), { code: data.code });
     }
     return res.blob();
   },
@@ -1077,3 +1128,66 @@ export function getSocketUrl(): string {
   if (base === '') return typeof window !== 'undefined' ? window.location.origin : '';
   return base;
 }
+
+
+// ───── 감사 조회 (감사 권한자 전용) ─────
+
+export type AuditStatus = 'NORMAL' | 'DELETED' | 'EXPIRED' | 'ORPHAN';
+export type AuditRow = {
+  id: string;
+  createdAt: string;
+  roomId: string;
+  roomName: string;
+  senderId: string;
+  senderName: string;
+  senderEmail: string;
+  content: string;
+  status: AuditStatus;
+  /** 삭제·만료로 화면에서 사라진 대화의 서버 보존 원본 */
+  originalContent: string | null;
+  fileName: string | null;
+  fileSize: number | null;
+  hasFile: boolean;
+};
+export type AuditQuery = { userId?: string; roomId?: string; from: string; to: string; q?: string };
+export type AuditLogEntry = {
+  id: string;
+  action: 'SEARCH' | 'EXPORT' | 'FILE_DOWNLOAD';
+  params: string;
+  resultCount: number;
+  createdAt: string;
+  userName: string;
+  userEmail: string;
+};
+
+function auditQueryString(query: AuditQuery, extra: Record<string, string | undefined> = {}): string {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...query, ...extra })) {
+    if (v) params.set(k, v);
+  }
+  return params.toString();
+}
+
+/** 인증 헤더를 붙여 파일(blob)을 받는다. 실패하면 서버가 준 오류 코드를 메시지로 던진다. */
+async function fetchAuthBlob(path: string): Promise<{ blob: Blob; headers: Headers }> {
+  const res = await fetch(`${getBaseUrl()}${path}`, { headers: authHeaders() });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({})) as { error?: string; message?: string };
+    handleForcedLogout(path, res.status, data.error);
+    throw new Error(data.message || data.error || res.statusText);
+  }
+  return { blob: await res.blob(), headers: res.headers };
+}
+
+export const auditApi = {
+  searchUsers: (q: string) =>
+    api.get(`/audit/users?q=${encodeURIComponent(q)}`) as Promise<{ users: Array<{ id: string; name: string; email: string }> }>,
+  searchRooms: (q: string) =>
+    api.get(`/audit/rooms?q=${encodeURIComponent(q)}`) as Promise<{ rooms: Array<{ id: string; name: string; isGroup: boolean; memberNames: string[] }> }>,
+  messages: (query: AuditQuery, before?: string) =>
+    api.get(`/audit/messages?${auditQueryString(query, { before })}`) as Promise<{ rows: AuditRow[]; nextBefore: string | null }>,
+  /** 내보내기·파일 내려받기는 Authorization 헤더가 필요해 blob으로 받는다 */
+  exportCsv: (query: AuditQuery) => fetchAuthBlob(`/audit/export?${auditQueryString(query)}`),
+  downloadFile: (messageId: string) => fetchAuthBlob(`/audit/files/${encodeURIComponent(messageId)}`),
+  logs: (limit = 50) => api.get(`/audit/logs?limit=${limit}`) as Promise<{ logs: AuditLogEntry[] }>,
+};

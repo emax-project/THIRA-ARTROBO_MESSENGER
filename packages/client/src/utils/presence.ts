@@ -80,3 +80,31 @@ export function onlineIdsFromPresence(presence: OnlinePresenceMap): Set<string> 
       .map(([id]) => id),
   );
 }
+
+/** 서버가 2초마다 모아 보내는 접속 상태 변경(presence_batch) 한 건. 둘 다 false면 종료. */
+export type PresenceChange = { userId: string; desktop: boolean; mobile: boolean };
+
+/**
+ * 묶음 변경을 한 번에 반영한다(화면도 한 번만 다시 그림).
+ * 실제로 바뀐 게 없으면 원래 객체를 그대로 돌려준다.
+ */
+export function applyPresenceBatch(prev: OnlinePresenceMap, changes: PresenceChange[] | undefined): OnlinePresenceMap {
+  if (!Array.isArray(changes) || changes.length === 0) return prev;
+  let next: OnlinePresenceMap | null = null;
+  for (const c of changes) {
+    if (!c || c.userId == null) continue;
+    const key = String(c.userId);
+    const cur = (next ?? prev)[key];
+    const on = !!c.desktop || !!c.mobile;
+    if (!on) {
+      if (!cur) continue;
+      next = next ?? { ...prev };
+      delete next[key];
+      continue;
+    }
+    if (cur && cur.desktop === !!c.desktop && cur.mobile === !!c.mobile) continue;
+    next = next ?? { ...prev };
+    next[key] = { desktop: !!c.desktop, mobile: !!c.mobile };
+  }
+  return next ?? prev;
+}

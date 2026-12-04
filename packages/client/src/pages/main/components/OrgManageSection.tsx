@@ -49,6 +49,28 @@ function CaretIcon({ up }: { up: boolean }) {
   );
 }
 
+/** 숨기기 */
+function EyeOffIcon() {
+  return (
+    <svg {...ICON} aria-hidden>
+      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 10 8 10 8a13.16 13.16 0 0 1-1.67 2.68" />
+      <path d="M6.61 6.61C3.35 8.64 2 12 2 12s3 8 10 8a9.26 9.26 0 0 0 5.39-1.61" />
+      <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+      <path d="M2 2l20 20" />
+    </svg>
+  );
+}
+
+/** 다시 보이기 */
+function EyeIcon() {
+  return (
+    <svg {...ICON} aria-hidden>
+      <path d="M2 12s3-8 10-8 10 8 10 8-3 8-10 8-10-8-10-8Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
 /** 삭제 */
 function TrashIcon() {
   return (
@@ -225,6 +247,19 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
   const reorderDept = (dept: DepartmentItem, direction: 'up' | 'down') => {
     run(() => orgApi.reorderDepartment(dept.id, direction), (r) => {
       if (!r.moved) setNotice(`'${dept.name}'는 이미 ${direction === 'up' ? '맨 위' : '맨 아래'}입니다.`);
+    });
+  };
+
+  // 삭제 대신 숨기기: 데이터(소속 인원 등)는 그대로 두고 조직도·수신자 선택 화면 등에서만
+  // 하위 부서까지 통째로 가린다. 부서 관리 화면(여기)에는 계속 보이며 다시 눌러 되돌릴 수 있다.
+  const toggleDeptHidden = (dept: DepartmentItem) => {
+    const next = !dept.hidden;
+    run(() => orgApi.setDepartmentHidden(dept.id, next), () => {
+      setNotice(
+        next
+          ? `'${dept.name}' 부서를 숨겼습니다. 조직도·수신자 선택 등에서 보이지 않으며, 데이터는 그대로 남아 있습니다.`
+          : `'${dept.name}' 부서를 다시 보이게 했습니다.`,
+      );
     });
   };
 
@@ -482,7 +517,7 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
                   <th className={cn('px-2 py-1.5 text-left font-semibold', muted)}>부서명</th>
                   <th className={cn('w-16 px-2 py-1.5 text-right font-semibold', muted)}>직속</th>
                   <th className={cn('w-20 px-2 py-1.5 text-right font-semibold', muted)}>하위 포함</th>
-                  <th className={cn('px-2 py-1.5 text-right font-semibold', muted, isNarrowLayout ? 'w-[210px]' : 'w-[152px]')}>관리</th>
+                  <th className={cn('px-2 py-1.5 text-right font-semibold', muted, isNarrowLayout ? 'w-[244px]' : 'w-[180px]')}>관리</th>
                 </tr>
               </thead>
               <tbody>
@@ -546,8 +581,12 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
                                 className={cn(inputCls, 'min-w-0 px-2 py-1 text-[13px]')}
                               />
                             ) : (
-                              <span className={cn('min-w-0 truncate', text)} title={d.path}>
+                              <span
+                                className={cn('min-w-0 truncate', d.hidden ? muted : text, d.hidden && 'italic')}
+                                title={d.hidden ? `${d.path} (숨김 — 조직도·수신자 선택 등에서 보이지 않음)` : d.path}
+                              >
                                 {d.name}
+                                {d.hidden && <span className="ml-1 font-normal">(숨김)</span>}
                               </span>
                             )}
                           </div>
@@ -607,6 +646,15 @@ function OrgManageSection({ isDark, isNarrowLayout = false, embedded = false }: 
                               className={iconBtn}
                             >
                               <MoveIcon />
+                            </button>
+                            <button
+                              type="button"
+                              title={d.hidden ? '다시 보이기' : '숨기기(삭제하지 않고 조직도 등에서만 제외)'}
+                              aria-label={d.hidden ? `${d.name} 다시 보이기` : `${d.name} 숨기기`}
+                              onClick={() => toggleDeptHidden(d)}
+                              className={iconBtn}
+                            >
+                              {d.hidden ? <EyeIcon /> : <EyeOffIcon />}
                             </button>
                             <button
                               type="button"
