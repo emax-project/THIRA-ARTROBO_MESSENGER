@@ -18,3 +18,13 @@ test('확장자가 없으면 열지 않는다', () => {
   assert.equal(canAutoOpen('README'), false);
   assert.equal(canAutoOpen(''), false);
 });
+
+test('인터프리터 스크립트·매크로·미등록 형식은 다운로드만으로 실행하지 않는다', () => {
+  for (const name of [
+    'payload.py', 'payload.PYW', 'report.pdf.py', 'script.rb', 'script.pl',
+    'script.ps1', 'script.lua', 'shortcut.url', 'document.docm', 'sheet.xlsm',
+    'presentation.pptm', 'archive.zip', 'unknown.custom', 'a.pdf.exe',
+  ]) {
+    assert.equal(canAutoOpen(name), false, name);
+  }
+});

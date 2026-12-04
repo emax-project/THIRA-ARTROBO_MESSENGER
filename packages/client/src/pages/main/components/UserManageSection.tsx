@@ -150,6 +150,8 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
   const auditIds = new Set((adminInfo?.auditIds ?? []).map(String));
   const disabledIds = new Set((adminInfo?.disabledIds ?? []).map(String));
   const lockedIds = new Set((adminInfo?.lockedIds ?? []).map(String));
+  const canResetUserCredentials = (u: OrgUser) => isRootAdmin || (!!adminInfo &&
+    !rootIds.has(String(u.id)) && !grantedIds.has(String(u.id)) && !auditIds.has(String(u.id)));
 
   const selectable = (u: OrgUser) => String(u.id) !== String(currentUserId);
 
@@ -496,9 +498,9 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
                 </button>
                 <button
                   type="button"
-                  title="비밀번호 초기화"
+                  title={canResetUserCredentials(u) ? '비밀번호 초기화' : '비밀번호 초기화 (최고 관리자만 가능)'}
                   aria-label={`${u.name} 비밀번호 초기화`}
-                  disabled={busy}
+                  disabled={busy || !canResetUserCredentials(u)}
                   onClick={() => setPrompting({ kind: 'password', user: u })}
                   className={cn(
                     'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border-none bg-transparent p-0 cursor-pointer disabled:opacity-40',
@@ -543,9 +545,9 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
                 )}
                 <button
                   type="button"
-                  title="2차 인증 초기화"
+                  title={canResetUserCredentials(u) ? '2차 인증 초기화' : '2차 인증 초기화 (최고 관리자만 가능)'}
                   aria-label={`${u.name} 2차 인증 초기화`}
-                  disabled={busy}
+                  disabled={busy || !canResetUserCredentials(u)}
                   onClick={() => { void applyMfaReset(u); }}
                   className={cn(
                     'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border-none bg-transparent p-0 cursor-pointer disabled:opacity-40',

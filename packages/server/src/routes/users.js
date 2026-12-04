@@ -1,4 +1,5 @@
 import { archiveMessagesBySender } from '../lib/messageArchive.js';
+import { canResetCredentials } from '../lib/credentialReset.js';
 import { revokeUserSessions } from '../lib/revokeSessions.js';
 import path from 'path';
 import { Router } from 'express';
@@ -644,7 +645,8 @@ usersRouter.delete('/:id', async (req, res) => {
  */
 usersRouter.post('/:id/reset-password', async (req, res) => {
   try {
-    if (!(await assertAdmin(req, res))) return;
+    const actor = await assertAdmin(req, res);
+    if (!actor) return;
 
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const policyError = validatePassword(password);
@@ -652,9 +654,12 @@ usersRouter.post('/:id/reset-password', async (req, res) => {
 
     const target = await prisma.user.findUnique({
       where: { id: req.params.id },
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true, email: true, adminGranted: true, auditGranted: true },
     });
     if (!target) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+    if (!canResetCredentials(actor, target, getAdminEmails())) {
+      return res.status(403).json({ error: 'ROOT_ADMIN_ONLY' });
+    }
 
     if (isLdapEnabled() && !isLocalExceptionEmail(target.email)) {
       try {
@@ -802,12 +807,16 @@ usersRouter.post('/:id/unlock', async (req, res) => {
  */
 usersRouter.post('/:id/reset-mfa', async (req, res) => {
   try {
-    if (!(await assertAdmin(req, res))) return;
+    const actor = await assertAdmin(req, res);
+    if (!actor) return;
     const target = await prisma.user.findUnique({
       where: { id: req.params.id },
-      select: { id: true, name: true, email: true, totpEnabled: true },
+      select: { id: true, name: true, email: true, totpEnabled: true, adminGranted: true, auditGranted: true },
     });
     if (!target) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+    if (!canResetCredentials(actor, target, getAdminEmails())) {
+      return res.status(403).json({ error: 'ROOT_ADMIN_ONLY' });
+    }
     await prisma.$transaction([
       prisma.user.update({
         where: { id: target.id },
