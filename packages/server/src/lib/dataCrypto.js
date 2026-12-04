@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { Transform } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { UPLOAD_DIR } from './uploadDir.js';
 
 const TEXT_PREFIX = 'enc:v1:';
@@ -170,12 +170,15 @@ export async function openStoredFile(rawPath, root = UPLOAD_DIR) {
   if (!encrypted) {
     return { size, stream: fs.createReadStream(filePath) };
   }
+  if (size < FILE_HEADER_LEN + TAG_LEN) throw new Error('INVALID_ENCRYPTED_FILE');
   const key = getKey();
   if (!key) throw new Error('ENCRYPTION_KEY_MISSING');
   const iv = head.subarray(FILE_MAGIC.length);
   const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
   decipher.setAuthTag(tagBuf);
-  const source = fs.createReadStream(filePath, { start: FILE_HEADER_LEN, end: size - TAG_LEN - 1 });
+  const source = size === FILE_HEADER_LEN + TAG_LEN
+    ? Readable.from([])
+    : fs.createReadStream(filePath, { start: FILE_HEADER_LEN, end: size - TAG_LEN - 1 });
   const stream = source.pipe(decipher);
   source.on('error', (err) => stream.destroy(err));
   return { size: size - FILE_HEADER_LEN - TAG_LEN, stream };

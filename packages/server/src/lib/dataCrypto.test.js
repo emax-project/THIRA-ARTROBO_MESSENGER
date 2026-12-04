@@ -124,3 +124,24 @@ test('업로드 폴더 밖의 경로는 읽지도 쓰지도 않는다', async ()
   fs.rmSync(dir, { recursive: true, force: true });
   fs.rmSync(outside, { force: true });
 });
+
+test('empty encrypted attachments download as zero bytes and still authenticate the tag', async () => {
+  useKey(KEY_A);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'enc-empty-test-'));
+  try {
+    const file = path.join(dir, 'empty.txt');
+    fs.writeFileSync(file, '');
+    await encryptFileInPlace(file, dir);
+    const { size, stream } = await openStoredFile(file, dir);
+    assert.equal(size, 0);
+    assert.equal((await readAll(stream)).length, 0);
+
+    const bytes = fs.readFileSync(file);
+    bytes[bytes.length - 1] ^= 0xff;
+    fs.writeFileSync(file, bytes);
+    const corrupted = await openStoredFile(file, dir);
+    await assert.rejects(() => readAll(corrupted.stream));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
