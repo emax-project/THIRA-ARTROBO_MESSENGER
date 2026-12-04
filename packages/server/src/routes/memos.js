@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../db.js';
 import { authMiddleware } from '../auth.js';
 import { sendPushToUser } from '../push.js';
+import { normalizeRecipientIds, isSenderView } from '../lib/memoRecipients.js';
 
 export const memosRouter = Router();
 
@@ -11,7 +12,10 @@ const senderSelect = { id: true, name: true, email: true, avatarUrl: true };
 const recipientUserSelect = { id: true, name: true, email: true };
 
 function formatMemo(memo, { recipientRow, viewerId }) {
-  const isSender = memo.senderId === viewerId;
+  // recipientRow가 넘어온 경우(= 받은 쪽지함에서 조회)는 '내게 쓰기'로 본인을 수신자에
+  // 포함시킨 경우에도 수신자 시점으로 봐야 한다. 그렇지 않으면 발신자 판정이 앞서서
+  // 읽음 여부가 항상 null로 보여 받은 쪽지함에서 읽음 처리가 동작하지 않는다.
+  const isSender = isSenderView(memo, viewerId, recipientRow);
   const myRecipient = recipientRow ?? memo.recipients?.find((r) => r.userId === viewerId);
   return {
     id: memo.id,
@@ -195,9 +199,9 @@ memosRouter.post('/', async (req, res) => {
     if (!trimmedSubject) return res.status(400).json({ error: 'subject is required' });
     if (!trimmedBody) return res.status(400).json({ error: 'body is required' });
 
-    const ids = [...new Set((Array.isArray(recipientIds) ? recipientIds : []).map(String))].filter(
-      (id) => id && id !== req.userId,
-    );
+    // 발신자 본인도 '내게 쓰기'로 수신자에 포함될 수 있다(단체 공지를 본인 쪽지함에서도
+    // 확인/관리하기 위함) — 더 이상 본인 id를 걸러내지 않는다.
+    const ids = normalizeRecipientIds(recipientIds);
     if (ids.length === 0) {
       return res.status(400).json({ error: 'At least one recipient is required' });
     }

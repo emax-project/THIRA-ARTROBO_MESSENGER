@@ -78,6 +78,10 @@ services:
       LDAP_LOCAL_EXCEPTIONS: ${LDAP_LOCAL_EXCEPTIONS:-}
       # 그룹웨어 SSO: 그룹웨어 서버가 토큰 검증 API(/sso/verify)를 부를 때 보내는 공유 키. 비어 있으면 검증 API가 꺼진다(503).
       SSO_SHARED_KEY: ${SSO_SHARED_KEY:-}
+      INTEGRATION_SHARED_SECRET: ${INTEGRATION_SHARED_SECRET:-}
+      GROUPWARE_API_URL: ${GROUPWARE_API_URL:-http://host.docker.internal:3101}
+      SESSION_EXPIRE_AT_MIDNIGHT: ${SESSION_EXPIRE_AT_MIDNIGHT:-false}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
       # 새 메일 팝업 알림 (docs/mail-notify.md) — MAIL_WATCH_ENABLED=true 일 때만 동작
       MAIL_WATCH_ENABLED: ${MAIL_WATCH_ENABLED:-false}
       MAIL_MSSQL_SERVER: ${MAIL_MSSQL_SERVER:-}
@@ -91,6 +95,7 @@ services:
     # 내부 /etc/hosts에 직접 등록해서, 호스트 머신의 hosts 파일/DNS 설정과
     # 무관하게 항상 붙도록 한다. (IP가 바뀌면 이 값도 같이 바꿔야 함)
     extra_hosts:
+      - "host.docker.internal:host-gateway"
       - "ldap.csin.kr:192.168.123.247"
     # 3001 포트가 외부에 열려 있어야 하는 이유가 없다면(Caddy가 같은 compose 안에서
     # server:3001로 연결하는 경우) .env에 SERVER_BIND=127.0.0.1 을 넣어 외부 게시를 막는다.

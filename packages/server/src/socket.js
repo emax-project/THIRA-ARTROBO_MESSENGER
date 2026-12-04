@@ -1,5 +1,6 @@
 import { prisma } from './db.js';
 import * as onlineUsers from './onlineUsers.js';
+import { createPresenceHub } from './lib/presenceHub.js';
 import { sendPushToRoom } from './push.js';
 import { parseClientMessageId, isUniqueViolation } from './lib/clientMessageId.js';
 
@@ -24,52 +25,40 @@ function getUsersViewingRoom(roomId) {
   return result;
 }
 
+const PRESENCE_BATCH_ROOM = 'presence:batch';
+const PRESENCE_LEGACY_ROOM = 'presence:legacy';
+const ONLINE_LIST_MIN_INTERVAL_MS = 5000;
+
 export function registerSocketHandlers(io) {
+  // 접속 상태 알림을 2초씩 모아 보내고, 끊김은 8초 유예한다(lib/presenceHub.js).
+  const presenceHub = createPresenceHub({
+    getDevices: (uid) => onlineUsers.getDevices(uid),
+    emitBatch: (changes) => io.to(PRESENCE_BATCH_ROOM).emit('presence_batch', { changes }),
+    emitLegacy: (event, payload) => io.to(PRESENCE_LEGACY_ROOM).emit(event, payload),
+  });
+
   io.on('connection', (socket) => {
     if (socket.userId) {
       const uid = String(socket.userId);
       const device = socket.device === 'mobile' ? 'mobile' : 'desktop';
       socket.join(`user:${uid}`);
       socket.join(`session:${socket.sessionId}`);
-      const wasOnline = onlineUsers.has(uid);
+      // 새 클라이언트는 접속 상태를 묶음(presence_batch)으로 받는다. 구버전 앱은 기존 개별 이벤트를 받는다.
+      socket.join(socket.handshake.auth?.presenceBatch === true ? PRESENCE_BATCH_ROOM : PRESENCE_LEGACY_ROOM);
       onlineUsers.add(uid, device);
-      const presencePayload = () => ({
+      socket.emit('online_list', {
         userIds: onlineUsers.getAll(),
         presence: onlineUsers.getPresenceMap(),
       });
-      socket.emit('online_list', presencePayload());
-      if (!wasOnline) {
-        (async () => {
-          let userName = null;
-          try {
-            const user = await prisma.user.findUnique({ where: { id: uid }, select: { name: true } });
-            userName = user?.name ?? null;
-          } catch (err) {
-            console.error(`[socket] user_online: name lookup failed for ${uid}, retrying`, err);
-            try {
-              const user = await prisma.user.findUnique({ where: { id: uid }, select: { name: true } });
-              userName = user?.name ?? null;
-            } catch (err2) {
-              console.error(`[socket] user_online: name lookup retry failed for ${uid}`, err2);
-            }
-          }
-          if (!onlineUsers.has(uid)) return;
-          io.emit('user_online', {
-            userId: uid,
-            userName,
-            device,
-            devices: onlineUsers.getDevices(uid),
-          });
-        })();
-      } else {
-        io.emit('user_presence', {
-          userId: uid,
-          device,
-          devices: onlineUsers.getDevices(uid),
-        });
-      }
+      presenceHub.connected(uid);
     }
+    // 구버전 앱은 연결될 때마다 전체 접속 목록을 다시 요청한다(서버가 이미 보내 줌).
+    // 재접속이 몰릴 때 같은 소켓이 짧은 간격으로 반복 요청하면 무시한다.
+    let lastOnlineListAt = Date.now();
     socket.on('get_online_list', () => {
+      const now = Date.now();
+      if (now - lastOnlineListAt < ONLINE_LIST_MIN_INTERVAL_MS) return;
+      lastOnlineListAt = now;
       socket.emit('online_list', {
         userIds: onlineUsers.getAll(),
         presence: onlineUsers.getPresenceMap(),
@@ -81,15 +70,8 @@ export function registerSocketHandlers(io) {
         const device = socket.device === 'mobile' ? 'mobile' : 'desktop';
         clearViewingRoom(uid);
         onlineUsers.remove(uid, device);
-        if (!onlineUsers.has(uid)) {
-          io.emit('user_offline', { userId: uid, device });
-        } else {
-          io.emit('user_presence', {
-            userId: uid,
-            device,
-            devices: onlineUsers.getDevices(uid),
-          });
-        }
+        // 바로 종료로 알리지 않고 유예 시간 뒤에 판단한다(순간 끊김·재시작 직후 재접속은 알림 없음)
+        presenceHub.disconnected(uid);
       }
     });
 

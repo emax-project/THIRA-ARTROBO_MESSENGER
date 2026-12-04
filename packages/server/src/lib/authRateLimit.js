@@ -58,5 +58,9 @@ export const loginLimiter = limiter({ windowMs: MINUTE, limit: 20, message: TOO_
 export const fileUploadLimiter = limiter({ windowMs: MINUTE, limit: 60, message: TOO_MANY });
 /** 그룹웨어 SSO 토큰 발급 — 사용자당 분당 30회 */
 export const ssoTokenLimiter = limiter({ windowMs: MINUTE, limit: 30, message: TOO_MANY });
+/** 그룹웨어 → 메신저 내부 동기화(겸직 등) — 서버 간 호출이라 IP 기준으로 넉넉히(분당 600회) */
+export const internalSyncLimiter = limiter({ windowMs: MINUTE, limit: 600, message: TOO_MANY, keyGenerator: (req) => `internal-sync:${req.ip}` });
 /** 그룹웨어 SSO 토큰 검증 — 그룹웨어 서버가 부르는 경로라 IP(프록시 뒤면 한 묶음) 기준으로 넉넉히(분당 300회) */
 export const ssoVerifyLimiter = limiter({ windowMs: MINUTE, limit: 300, message: TOO_MANY, keyGenerator: (req) => `sso-verify:${req.ip}` });
+/** 감사 조회·내보내기·파일 내려받기 — 사용자당 분당 60회(자원 소모 방어) */
+export const auditLimiter = limiter({ windowMs: MINUTE, limit: 60, message: TOO_MANY });

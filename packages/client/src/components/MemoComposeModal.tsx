@@ -20,6 +20,7 @@ type MemoComposeModalProps = {
 
 function MemoComposeModal({ onClose, onSent, initialRecipientIds = [], initialRecipients = [], initialBody = '' }: MemoComposeModalProps) {
   const myId = useAuthStore((s) => s.user?.id);
+  const myUser = useAuthStore((s) => s.user);
   const isDark = useThemeStore((s) => s.isDark);
   const showToast = useToastStore((s) => s.show);
   const [selected, setSelected] = useState<Set<string>>(() => new Set([...initialRecipientIds, ...initialRecipients.map((user) => user.id)]));
@@ -127,6 +128,19 @@ function MemoComposeModal({ onClose, onSent, initialRecipientIds = [], initialRe
     });
   };
 
+  // 내게 쓰기: 단체 공지 발송 시 발신자 본인도 수신자에 포함시켜, 본인 받은 쪽지함에서도
+  // 발송 내역을 확인/관리할 수 있게 한다.
+  const includesMe = !!myId && selected.has(myId);
+  const toggleIncludeMe = () => {
+    if (!myId) return;
+    if (includesMe) {
+      removeUser(myId);
+      return;
+    }
+    if (myUser) setSelectedProfiles((prev) => ({ ...prev, [myId]: myUser as OrgUser }));
+    setSelected((prev) => new Set(prev).add(myId));
+  };
+
   const handleSend = async () => {
     const trimmedBody = body.trim();
     if (selected.size === 0) {
@@ -186,16 +200,27 @@ function MemoComposeModal({ onClose, onSent, initialRecipientIds = [], initialRe
             <div className={cn('text-xs font-semibold', isDark ? 'text-slate-300' : 'text-slate-600')}>
               받는 사람
             </div>
-            <button
-              type="button"
-              onClick={() => setOrgPickerOpen((v) => !v)}
-              className={cn(
-                'border-none bg-transparent p-0 text-xs font-semibold cursor-pointer',
-                isDark ? 'text-brand-light' : 'text-brand-dark',
-              )}
-            >
-              {orgPickerOpen ? '조직도 닫기' : '조직도에서 선택'}
-            </button>
+            <div className="flex items-center gap-3">
+              <label
+                className={cn(
+                  'flex cursor-pointer select-none items-center gap-1.5 text-xs font-semibold',
+                  isDark ? 'text-slate-300' : 'text-slate-600',
+                )}
+              >
+                <input type="checkbox" checked={includesMe} onChange={toggleIncludeMe} className="cursor-pointer" />
+                내게 쓰기
+              </label>
+              <button
+                type="button"
+                onClick={() => setOrgPickerOpen((v) => !v)}
+                className={cn(
+                  'border-none bg-transparent p-0 text-xs font-semibold cursor-pointer',
+                  isDark ? 'text-brand-light' : 'text-brand-dark',
+                )}
+              >
+                {orgPickerOpen ? '조직도 닫기' : '조직도에서 선택'}
+              </button>
+            </div>
           </div>
           <div
             className={cn(
@@ -218,7 +243,7 @@ function MemoComposeModal({ onClose, onSent, initialRecipientIds = [], initialRe
                     isDark ? 'bg-slate-700 text-slate-100' : 'bg-white text-slate-800 border border-slate-200',
                   )}
                 >
-                  <span className="truncate">{u.name}</span>
+                  <span className="truncate">{u.name}{u.id === myId ? ' (나)' : ''}</span>
                   <button
                     type="button"
                     onClick={(e) => {

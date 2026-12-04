@@ -5,6 +5,7 @@ import { useAccentStyles } from '../../../hooks/useAccentStyles';
 import { cn } from '../../../utils/cn';
 import { companyUsers, departmentUsers, formatJobTitle } from '../../../utils/orgTree';
 import UIPromptModal from '../../../components/ui/UIPromptModal';
+import { useAuthStore } from '../../../store';
 
 type Props = {
   isDark: boolean;
@@ -26,6 +27,9 @@ function friendlyError(err: unknown): string {
     LDAP_UNAVAILABLE: 'LDAP 서버에 연결할 수 없습니다.',
     MESSAGE_COUNT_MISMATCH: '화면을 띄운 사이 대화가 늘었습니다. 새로고침 후 다시 시도하세요.',
     'Admin only': '관리자만 사용할 수 있습니다.',
+    ROOT_ADMIN_ONLY: '관리자 권한은 최초 관리자 계정만 부여·해제할 수 있습니다.',
+    ROOT_ADMIN_FIXED: '최초 관리자 계정의 권한은 바꿀 수 없습니다.',
+    CANNOT_DISABLE_SELF: '자기 자신의 계정은 사용 중지할 수 없습니다.',
   };
   return map[msg] || msg;
 }
@@ -46,6 +50,17 @@ function BadgeIcon() {
     >
       <path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z" />
       <path d="m9 12 2 2 4-4" />
+    </svg>
+  );
+}
+
+/** 관리자 권한 부여·해제 */
+function AdminKeyIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6" />
+      <path d="m17 4 1.2 1.2L20.5 3" />
     </svg>
   );
 }
@@ -113,14 +128,28 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // 숨긴 부서 소속 인원도 계속 관리할 수 있어야 하므로 관리자 전용 treeAll()을 쓴다
+  // (관리자가 아니면 서버가 일반 tree()와 동일하게 숨긴 부서를 뺀 트리를 돌려준다).
   const { data: orgTree = [] } = useQuery<OrgCompany[]>({
-    queryKey: ['org', 'tree'],
-    queryFn: orgApi.tree,
+    queryKey: ['org', 'tree', 'all'],
+    queryFn: orgApi.treeAll,
   });
   const { data: jobTitles = [] } = useQuery<JobTitleItem[]>({
     queryKey: ['org', 'job-titles'],
     queryFn: orgApi.jobTitles,
   });
+
+  // 관리자 권한은 최초 관리자(ADMIN_EMAIL)만 부여·해제할 수 있다
+  const isRootAdmin = useAuthStore((s) => s.user?.isRootAdmin === true);
+  const { data: adminInfo } = useQuery({
+    queryKey: ['users', 'admins'],
+    queryFn: usersApi.adminList,
+  });
+  const rootIds = new Set((adminInfo?.rootIds ?? []).map(String));
+  const grantedIds = new Set((adminInfo?.grantedIds ?? []).map(String));
+  const auditIds = new Set((adminInfo?.auditIds ?? []).map(String));
+  const disabledIds = new Set((adminInfo?.disabledIds ?? []).map(String));
+  const lockedIds = new Set((adminInfo?.lockedIds ?? []).map(String));
 
   const selectable = (u: OrgUser) => String(u.id) !== String(currentUserId);
 
@@ -183,6 +212,85 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
     try {
       const r = await usersApi.resetPassword(user.id, password);
       setNotice(`'${r.name}'의 비밀번호를 바꿨습니다. 새 비밀번호로 다시 로그인하도록 안내해 주세요.`);
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleAdmin = async (user: OrgUser) => {
+    const grant = !grantedIds.has(String(user.id));
+    setError(null);
+    setNotice(null);
+    if (!window.confirm(grant
+      ? `'${user.name}'에게 관리자 권한을 부여합니다.\n사용자 관리·조직 관리·공지 등 관리자 기능을 쓸 수 있게 됩니다.`
+      : `'${user.name}'의 관리자 권한을 해제합니다.`)) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await usersApi.setAdmin(user.id, grant);
+      setNotice(r.admin ? `'${r.name}'에게 관리자 권한을 부여했습니다.` : `'${r.name}'의 관리자 권한을 해제했습니다.`);
+      await queryClient.invalidateQueries({ queryKey: ['users', 'admins'] });
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleAudit = async (user: OrgUser) => {
+    const grant = !auditIds.has(String(user.id));
+    setError(null);
+    setNotice(null);
+    if (!window.confirm(grant
+      ? `'${user.name}'에게 감사 권한을 부여합니다.\n모든 대화와 첨부 파일(삭제·만료된 원본 포함)을 조회·내보낼 수 있게 됩니다. 모든 조회는 이력에 기록됩니다.`
+      : `'${user.name}'의 감사 권한을 해제합니다.`)) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await usersApi.setAudit(user.id, grant);
+      setNotice(r.audit ? `'${r.name}'에게 감사 권한을 부여했습니다.` : `'${r.name}'의 감사 권한을 해제했습니다.`);
+      await queryClient.invalidateQueries({ queryKey: ['users', 'admins'] });
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleDisabled = async (user: OrgUser) => {
+    const disable = !disabledIds.has(String(user.id));
+    setError(null);
+    setNotice(null);
+    if (!window.confirm(disable
+      ? `'${user.name}'의 계정 사용을 중지합니다.\n로그인이 막히고, 접속 중이면 바로 로그아웃됩니다.`
+      : `'${user.name}'의 계정 사용을 다시 허용합니다.`)) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await usersApi.setDisabled(user.id, disable);
+      setNotice(r.disabled ? `'${r.name}'의 계정 사용을 중지했습니다.` : `'${r.name}'의 계정 사용을 다시 허용했습니다.`);
+      await queryClient.invalidateQueries({ queryKey: ['users', 'admins'] });
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unlockAccount = async (user: OrgUser) => {
+    setError(null);
+    setNotice(null);
+    if (!window.confirm(`'${user.name}'의 계정 잠금을 강제로 해제합니다.`)) return;
+    setBusy(true);
+    try {
+      const r = await usersApi.unlock(user.id);
+      setNotice(r.wasLocked ? `'${r.name}'의 계정 잠금을 해제했습니다.` : `'${r.name}'은(는) 잠겨 있지 않았습니다.`);
+      await queryClient.invalidateQueries({ queryKey: ['users', 'admins'] });
     } catch (e) {
       setError(friendlyError(e));
     } finally {
@@ -328,6 +436,18 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
                 <span className={cn('min-w-0 truncate text-[13px]', text)}>
                   {u.name}
                   {formatJobTitle(u.jobTitle) && <span className={cn('ml-1 text-[11px]', muted)}>{formatJobTitle(u.jobTitle)}</span>}
+                  {(rootIds.has(String(u.id)) || grantedIds.has(String(u.id))) && (
+                    <span className={cn('ml-1 rounded px-1 text-[10px] font-semibold', isDark ? 'bg-slate-700 text-slate-300' : 'bg-slate-200 text-slate-600')}>관리자</span>
+                  )}
+                  {auditIds.has(String(u.id)) && (
+                    <span className="ml-1 rounded bg-indigo-100 px-1 text-[10px] font-semibold text-indigo-700">감사</span>
+                  )}
+                  {disabledIds.has(String(u.id)) && (
+                    <span className="ml-1 rounded bg-red-100 px-1 text-[10px] font-semibold text-red-600">사용 중지</span>
+                  )}
+                  {lockedIds.has(String(u.id)) && (
+                    <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-700">잠김</span>
+                  )}
                 </span>
                 <span className={cn('min-w-0 flex-1 truncate text-[11px]', muted)}>{u.email}</span>
                 {!selectable(u) && <span className={cn('shrink-0 text-[11px]', muted)}>본인</span>}
@@ -387,6 +507,40 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
                 >
                   <KeyIcon />
                 </button>
+                {isRootAdmin && !rootIds.has(String(u.id)) && String(u.id) !== String(currentUserId) && (
+                  <button
+                    type="button"
+                    title={grantedIds.has(String(u.id)) ? '관리자 권한 해제' : '관리자 권한 부여'}
+                    aria-label={`${u.name} ${grantedIds.has(String(u.id)) ? '관리자 권한 해제' : '관리자 권한 부여'}`}
+                    disabled={busy}
+                    onClick={() => { void toggleAdmin(u); }}
+                    className={cn(
+                      'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border-none bg-transparent p-0 cursor-pointer disabled:opacity-40',
+                      grantedIds.has(String(u.id))
+                        ? 'text-emerald-500'
+                        : isDark ? 'text-slate-300 hover:bg-slate-700' : accent.custom ? 'text-[var(--color-brand-dark)] hover:bg-[rgba(var(--color-brand-dark-rgb),0.1)]' : 'text-slate-500 hover:bg-slate-200',
+                    )}
+                  >
+                    <AdminKeyIcon />
+                  </button>
+                )}
+                {isRootAdmin && (
+                  <button
+                    type="button"
+                    title={auditIds.has(String(u.id)) ? '감사 권한 해제' : '감사 권한 부여'}
+                    aria-label={`${u.name} ${auditIds.has(String(u.id)) ? '감사 권한 해제' : '감사 권한 부여'}`}
+                    disabled={busy}
+                    onClick={() => { void toggleAudit(u); }}
+                    className={cn(
+                      'shrink-0 rounded border-none bg-transparent px-1.5 py-0.5 text-[11px] font-semibold cursor-pointer disabled:opacity-40',
+                      auditIds.has(String(u.id))
+                        ? 'text-indigo-500'
+                        : isDark ? 'text-slate-300 hover:bg-slate-700' : 'text-slate-500 hover:bg-slate-200',
+                    )}
+                  >
+                    {auditIds.has(String(u.id)) ? '감사 해제' : '감사 부여'}
+                  </button>
+                )}
                 <button
                   type="button"
                   title="2차 인증 초기화"
@@ -400,6 +554,35 @@ function UserManageSection({ isDark, isNarrowLayout = false, currentUserId, embe
                 >
                   <ShieldIcon />
                 </button>
+                {lockedIds.has(String(u.id)) && (
+                  <button
+                    type="button"
+                    title="잠금 강제 해제"
+                    aria-label={`${u.name} 잠금 강제 해제`}
+                    disabled={busy}
+                    onClick={() => { void unlockAccount(u); }}
+                    className="shrink-0 rounded border-none bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 cursor-pointer disabled:opacity-40"
+                  >
+                    잠금 해제
+                  </button>
+                )}
+                {!rootIds.has(String(u.id)) && String(u.id) !== String(currentUserId) && (
+                  <button
+                    type="button"
+                    title={disabledIds.has(String(u.id)) ? '사용 재개' : '사용 중지'}
+                    aria-label={`${u.name} ${disabledIds.has(String(u.id)) ? '사용 재개' : '사용 중지'}`}
+                    disabled={busy}
+                    onClick={() => { void toggleDisabled(u); }}
+                    className={cn(
+                      'shrink-0 rounded border-none px-1.5 py-0.5 text-[11px] font-semibold cursor-pointer disabled:opacity-40',
+                      disabledIds.has(String(u.id))
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : isDark ? 'bg-slate-700 text-slate-200' : 'bg-slate-200 text-slate-600',
+                    )}
+                  >
+                    {disabledIds.has(String(u.id)) ? '사용 재개' : '사용 중지'}
+                  </button>
+                )}
               </div>
             ))}
             {(dept.children ?? []).map((child) => renderDept(child, depth + 1))}

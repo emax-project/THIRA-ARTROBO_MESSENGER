@@ -42,6 +42,9 @@ model Department {
   sortOrder    Int      @default(0)
   /// 거래처 MSSQL 부서코드 (DEPT_CD / dept_code)
   externalCode String?
+  // 삭제(데이터 완전 제거)하지 않고 조직도·사용자 선택 화면 등에서만 가린다.
+  // 임시 조직이나 당장 쓰지 않는 부서를 이력 보존한 채 숨길 때 쓴다. 부서 관리 화면에는 계속 보인다.
+  hidden       Boolean @default(false)
   company      Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   // 상위 부서가 지워지면 하위 부서는 최상위로 올라간다(연쇄 삭제 방지).
   parent       Department?  @relation("DepartmentTree", fields: [parentId], references: [id], onDelete: SetNull)
@@ -71,6 +74,12 @@ model User {
   // 같은 부서 안에서의 조회 순번(조직도 표시용). 작을수록 먼저 나온다.
   sortOrder       Int           @default(0)
   statusMessage   String?       // 프레즌스 상태(온라인/자리비움 등)
+  // 최초 관리자(ADMIN_EMAIL)가 관리자 권한을 부여한 계정. ADMIN_EMAIL 목록은 그대로 최초 관리자다.
+  adminGranted    Boolean       @default(false)
+  // 최초 관리자가 부여한 감사 권한. 대화·첨부 원본을 조회·내보내기 할 수 있는 건 이 권한이 있는 계정뿐이다(관리자 권한과 별개).
+  auditGranted    Boolean       @default(false)
+  // 관리자가 사용을 중지한 계정(퇴사·휴면 등). true면 로그인이 막히고 기존 세션도 끊긴다.
+  disabled        Boolean       @default(false)
   statusNote      String?       // 자유 상태 메시지
   notepad         String?       // 개인 메모장(본인만 보임, 자동저장)
   mustChangePassword Boolean    @default(false) // 거래처 자동계정 등 공용 초기비밀번호로 생성된 계정 → 최초 로그인 시 강제 변경
@@ -495,6 +504,46 @@ model FileTransferAudit {
   allowed   Boolean
   reason    String?  // 차단 사유 코드(FILE_TYPE_BLOCKED 등)
   createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+/// 사용자가 삭제했거나 만료되어 화면에서 사라진 대화·파일의 서버 보존 원본.
+/// 메시지가 지워져도(방 삭제 포함) 남도록 Message와 외래키로 묶지 않는다.
+model MessageArchive {
+  id               String   @id @default(cuid())
+  messageId        String   @unique
+  roomId           String
+  senderId         String
+  /// 보낸 사람이 나중에 삭제돼도 누구의 대화인지 알 수 있도록 남기는 이름·이메일
+  senderName       String?
+  senderEmail      String?
+  content          String
+  messageCreatedAt DateTime
+  fileUrl          String?
+  fileName         String?
+  fileSize         BigInt?
+  fileMimeType     String?
+  /// DELETED(사용자 삭제) | EXPIRED(파일 보관 기간 만료) | USER_REMOVED(보낸 계정 삭제로 함께 지워짐)
+  reason           String
+  archivedAt       DateTime @default(now())
+
+  @@index([roomId, messageCreatedAt])
+  @@index([senderId, messageCreatedAt])
+  @@index([messageCreatedAt])
+}
+
+/// 감사 권한자의 조회·내보내기·파일 내려받기 이력(누가 언제 어떤 조건으로 무엇을 봤는지)
+model AuditAccessLog {
+  id          String   @id @default(cuid())
+  userId      String
+  /// SEARCH | EXPORT | FILE_DOWNLOAD
+  action      String
+  /// 조회 조건(JSON 문자열)
+  params      String
+  resultCount Int      @default(0)
+  createdAt   DateTime @default(now())
 
   @@index([createdAt])
   @@index([userId, createdAt])

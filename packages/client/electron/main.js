@@ -17,6 +17,7 @@ app.setName('THIRA-ARTROBO');
 // GPU 샌드박스는 끄지 않는다 — 예전 무조건 --disable-gpu-sandbox 설정은 보안만 약하게 만들었다.
 const gpuPolicy = require('./gpuPolicy');
 const policyHelpers = require('./policyHelpers');
+const { canAutoOpen } = require('./downloadHelpers');
 const GPU_STATE_FILE = path.join(app.getPath('userData'), 'gpu-state.json');
 
 function readGpuState() {
@@ -480,6 +481,15 @@ const iconPath = path.join(__dirname, '../build/icons/icon.png');
 let tray = null;
 let mainWindow = null;
 let isQuitting = false;
+
+/** 트레이/알림 클릭 등으로 메인 창을 다시 띄울 때 공통으로 쓰는 복원 로직.
+ *  최소화 상태면 restore() 먼저 해야 show()만으로는 제대로 복원되지 않는 경우가 있다(Windows). */
+function restoreMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
 let updateDownloadedPending = false;
 let pendingUpdateVersion = null;
 // 시작 시/30분 주기/설정화면 수동확인/메뉴 수동확인, 총 4곳에서 checkForUpdates()를
@@ -741,7 +751,14 @@ function createWindow(options = {}) {
     win.on('close', (e) => {
       if (!isQuitting) {
         e.preventDefault();
-        win.hide();
+        // Windows: hide()하면 작업표시줄 아이콘까지 사라져 다시 열려면 트레이를 찾아야 했다.
+        // minimize()는 작업표시줄에 아이콘을 남겨 두므로(카카오톡과 동일한 동작),
+        // 사용자가 그 아이콘을 클릭하는 것만으로도 창이 복원된다. 다른 OS는 기존대로 hide.
+        if (process.platform === 'win32') {
+          win.minimize();
+        } else {
+          win.hide();
+        }
       }
     });
     win.on('closed', () => {
@@ -820,10 +837,7 @@ function openGanttWindow(roomId) {
 }
 
 function broadcastLogout() {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.show();
-    mainWindow.focus();
-  }
+  restoreMainWindow();
   BrowserWindow.getAllWindows().forEach((win) => {
     if (!win.webContents.isDestroyed()) win.webContents.send('tray-logout');
   });
@@ -852,10 +866,7 @@ function createTray() {
   ]);
   tray.setContextMenu(menu);
   tray.on('click', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.show();
-      mainWindow.focus();
-    }
+    restoreMainWindow();
   });
 }
 
@@ -1076,6 +1087,20 @@ ipcMain.handle('clear-download-path', () => writeDownloadPref({ path: null }));
 // 저장한다 — 큰 파일을 통째로 메모리(blob/ArrayBuffer)에 올리지 않기 위함. 토큰·주소는
 // 렌더러가 보내는 값을 믿지 않고(아바타 요청과 동일한 이유) 로그인 시 저장해 둔
 // 암호화 토큰·신뢰 서버 주소를 그대로 쓴다.
+// 내려받은 파일을 연다. 실행 파일·스크립트는 열면 곧바로 실행되므로 폴더에서 위치만 보여 준다.
+async function openDownloaded(filePath) {
+  try {
+    if (canAutoOpen(filePath)) {
+      const failed = await shell.openPath(filePath);
+      if (failed) shell.showItemInFolder(filePath);
+    } else {
+      shell.showItemInFolder(filePath);
+    }
+  } catch (err) {
+    console.warn('[download] open failed:', err?.message || err);
+  }
+}
+
 ipcMain.handle('download-file-stream', async (event, { messageId, filename }) => {
   if (!messageId || !trustedBaseUrl) return { ok: false, error: 'NO_SERVER' };
   const token = readTokenFile();
@@ -1096,13 +1121,26 @@ ipcMain.handle('download-file-stream', async (event, { messageId, filename }) =>
   } else {
     target = path.join(defaultDir, safeName);
     if (fs.existsSync(target)) {
-      const ext = path.extname(safeName);
-      const base = path.basename(safeName, ext);
-      target = path.join(defaultDir, `${base}-${Date.now()}${ext}`);
+      // 같은 이름이 있으면 덮어쓸지 묻는다. '아니요'면 내려받지 않고 기존 파일을 연다.
+      const { response } = await dialog.showMessageBox(win || undefined, {
+        type: 'question',
+        title: '파일 저장',
+        message: '동일한 파일명이 존재합니다. 덮어쓰시겠습니까?',
+        detail: target,
+        buttons: ['예', '아니요'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (response !== 0) {
+        await openDownloaded(target);
+        return { ok: false, error: 'CANCELED', openedExisting: true };
+      }
     }
   }
 
   const url = `${trustedBaseUrl.replace(/\/$/, '')}/files/download/${messageId}`;
+  const partPath = `${target}.${process.pid}.part`;
   try {
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) {
@@ -1111,11 +1149,14 @@ ipcMain.handle('download-file-stream', async (event, { messageId, filename }) =>
       return { ok: false, error };
     }
     if (!res.body) return { ok: false, error: 'DOWNLOAD_FAILED' };
-    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(target));
+    // 임시 파일로 받은 뒤 이름을 바꾼다 — 덮어쓰기 중 실패해도 기존 파일이 깨지지 않게
+    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(partPath));
+    fs.renameSync(partPath, target);
+    await openDownloaded(target);
     return { ok: true, path: target };
   } catch (err) {
     try {
-      if (fs.existsSync(target)) fs.unlinkSync(target); // 실패·취소 시 불완전 파일 정리
+      if (fs.existsSync(partPath)) fs.unlinkSync(partPath); // 실패·취소 시 불완전 파일 정리
     } catch {
       // ignore
     }
@@ -1214,8 +1255,7 @@ ipcMain.on('notification-clicked', () => {
     customNotifWin = null;
   }
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.show();
-    mainWindow.focus();
+    restoreMainWindow();
     if (roomId) {
       mainWindow.webContents.send('navigate-to-room', roomId);
     }
@@ -1460,11 +1500,7 @@ function setupAutoUpdate() {
 }
 
 app.on('second-instance', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  }
+  restoreMainWindow();
 });
 
 // OS 화면 잠금·절전 진입 시 열려 있는 모든 창에 알려 앱 화면도 함께 잠근다
@@ -1543,14 +1579,13 @@ app.on('before-quit', () => {
 });
 
 app.on('window-all-closed', () => {
-  // 메인 창은 닫기 시 hide되므로 destroy되지 않음. 앱은 트레이에서 계속 실행.
+  // 메인 창은 닫기 시 destroy되지 않음(Windows는 minimize, 그 외는 hide). 앱은 트레이에서 계속 실행.
   // 사용자가 트레이/도크 메뉴에서 '종료'를 선택할 때만 app.quit() 호출됨.
 });
 
 app.on('activate', () => {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.show();
-    mainWindow.focus();
+    restoreMainWindow();
   } else if (BrowserWindow.getAllWindows().length === 0) {
     createWindow();
   }

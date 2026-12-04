@@ -1,8 +1,9 @@
+import { revokeUserSessions } from '../lib/revokeSessions.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../db.js';
 import { authMiddleware, signToken, signPurposeToken, verifyPurposeToken, verifySessionToken } from '../auth.js';
-import { isAdminEmail } from '../lib/admin.js';
+import { isAdminEmail, isAdminUser } from '../lib/admin.js';
 import {
   authenticateLdap,
   getLdapEmailDomain,
@@ -81,7 +82,11 @@ const MFA_SETUP = 'mfa-setup';
 const MFA_ISSUER = 'THIRA-ARTROBO';
 
 /** 세션을 만들고 로그인 응답을 돌려준다(비밀번호·2차 인증을 모두 통과한 뒤에만 호출). */
+const DISABLED_MESSAGE = '사용이 중지된 계정입니다. 관리자에게 문의해 주세요.';
+
 async function issueLogin(req, res, user, mustChangePassword, extra = {}) {
+  // 비밀번호·2차 인증을 통과하는 사이 관리자가 사용을 중지했을 수 있어 세션 발급 직전에 다시 막는다.
+  if (user.disabled) return res.status(403).json({ error: DISABLED_MESSAGE });
   await prisma.userSession.deleteMany({ where: { userId: user.id } });
   const session = await prisma.userSession.create({ data: { userId: user.id } });
   const token = signToken({ userId: user.id, sessionId: session.id });
@@ -101,7 +106,9 @@ async function issueLogin(req, res, user, mustChangePassword, extra = {}) {
       email: user.email,
       name: user.name,
       createdAt: user.createdAt,
-      isAdmin: isAdminEmail(user.email),
+      isAdmin: isAdminUser(user),
+      isRootAdmin: isAdminEmail(user.email),
+      isAuditor: user.auditGranted === true,
       mustChangePassword,
     },
     token,
@@ -120,6 +127,11 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
     const user = await findLocalUserForLogin(identifier);
     if (!user) {
       return res.status(401).json({ error: 'Invalid email or password' });
+    }
+
+    // 사용 중지된 계정은 비밀번호 확인 전에 막는다(LDAP 인증 요청도 보내지 않는다).
+    if (user.disabled) {
+      return res.status(403).json({ error: DISABLED_MESSAGE });
     }
 
     // 거래처 자동계정처럼 공용 초기비밀번호로 생성된 로컬 계정은 DB에 저장된
@@ -150,6 +162,8 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
       if (!(await bcrypt.compare(password, user.password))) {
         recordFailure(user.id);
         if (isLocked(user.id)) {
+          // 잠기는 순간 이 계정의 기존 로그인도 모두 무효화한다
+          await revokeUserSessions(user.id);
           return res.status(423).json({ error: loginErrorMessage('ACCOUNT_LOCKED') });
         }
         return res.status(401).json({ error: 'Invalid email or password' });
@@ -180,7 +194,7 @@ authRouter.get('/me', authMiddleware, async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.userId },
-      select: { id: true, email: true, name: true, phone: true, extension: true, deskPhone: true, jobTitle: true, statusMessage: true, statusNote: true, notepad: true, createdAt: true, avatarUrl: true, updatedAt: true },
+      select: { id: true, email: true, name: true, phone: true, extension: true, deskPhone: true, jobTitle: true, statusMessage: true, statusNote: true, notepad: true, createdAt: true, avatarUrl: true, updatedAt: true, adminGranted: true, auditGranted: true },
     });
     if (!user) return res.status(401).json({ error: 'User not found' });
     const avatarVer = user.updatedAt ? `?v=${new Date(user.updatedAt).getTime()}` : '';
@@ -188,7 +202,9 @@ authRouter.get('/me', authMiddleware, async (req, res) => {
       user: {
         ...user,
         avatarUrl: user.avatarUrl ? `/users/${user.id}/avatar${avatarVer}` : null,
-        isAdmin: isAdminEmail(user.email),
+        isAdmin: isAdminUser(user),
+        isRootAdmin: isAdminEmail(user.email),
+        isAuditor: user.auditGranted === true,
       },
     });
   } catch (err) {
@@ -279,9 +295,11 @@ async function checkPassword(user, password) {
   if (isLocked(user.id)) return { ok: false, status: 423, code: 'ACCOUNT_LOCKED' };
   if (!(await bcrypt.compare(password, user.password))) {
     recordFailure(user.id);
-    return isLocked(user.id)
-      ? { ok: false, status: 423, code: 'ACCOUNT_LOCKED' }
-      : { ok: false, status: 400, code: 'PASSWORD_MISMATCH' };
+    if (isLocked(user.id)) {
+      await revokeUserSessions(user.id);
+      return { ok: false, status: 423, code: 'ACCOUNT_LOCKED' };
+    }
+    return { ok: false, status: 400, code: 'PASSWORD_MISMATCH' };
   }
   recordSuccess(user.id);
   return { ok: true };
@@ -386,7 +404,9 @@ async function checkSecondFactor(user, rawCode) {
   }
 
   recordFailure(key);
-  return { ok: false, locked: isLocked(key) };
+  const locked = isLocked(key);
+  if (locked) await revokeUserSessions(user.id);
+  return { ok: false, locked };
 }
 
 const MFA_LOCKED_MESSAGE = '인증 시도가 많아 잠시 잠겼습니다. 15분 뒤에 다시 시도해 주세요.';
