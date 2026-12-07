@@ -1,5 +1,5 @@
-import { startGroupwareSync } from './lib/syncGroupwarePostgres.js';
 import 'dotenv/config';
+import { startGroupwareSync } from './lib/syncGroupwarePostgres.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
