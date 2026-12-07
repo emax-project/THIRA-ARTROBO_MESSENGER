@@ -22,8 +22,8 @@ const SIZE_MAP: Record<EmaxLogoSize, number> = {
 const TAGLINE_SCALE = 0.21;
 const TAGLINE_TRACKING_EM = 0.42;
 
-/** THIRA-ARTROBO 심볼 (파랑·주황 체인) */
-const LOGO_SRC = `${import.meta.env.BASE_URL}emax-logo.png`;
+/** 공식 THIRA-ARTROBO 파란 TA 심볼 */
+const LOGO_SRC = `${import.meta.env.BASE_URL}thira-symbol.png`;
 
 export function EmaxLogo({
   variant = 'dark',
