@@ -478,6 +478,7 @@ try {
 const isDev = !app.isPackaged && process.env.NODE_ENV !== 'production';
 const preloadPath = path.join(__dirname, 'preload.js');
 const iconPath = path.join(__dirname, '../build/icons/icon.png');
+const trayIconPath = path.join(__dirname, '../build/icons/tray.png');
 let tray = null;
 let mainWindow = null;
 let isQuitting = false;
@@ -850,10 +851,10 @@ function doQuit() {
 
 function createTray() {
   if (tray) return;
-  const img = nativeImage.createFromPath(iconPath);
+  const img = nativeImage.createFromPath(trayIconPath);
   const size = process.platform === 'darwin' ? 22 : 16;
   const trayIcon = img.isEmpty() ? null : img.resize({ width: size, height: size });
-  tray = new Tray(trayIcon && !trayIcon.isEmpty() ? trayIcon : iconPath);
+  tray = new Tray(trayIcon && !trayIcon.isEmpty() ? trayIcon : trayIconPath);
   tray.setToolTip('THIRA-ARTROBO');
   const menu = Menu.buildFromTemplate([
     {
@@ -1221,9 +1222,9 @@ ipcMain.handle('set-tray-badge', (_, dataUrl) => {
       const img = nativeImage.createFromDataURL(dataUrl);
       if (!img.isEmpty()) tray.setImage(img.resize({ width: size, height: size }));
     } else {
-      const img = nativeImage.createFromPath(iconPath);
+      const img = nativeImage.createFromPath(trayIconPath);
       const trayIcon = img.isEmpty() ? null : img.resize({ width: size, height: size });
-      tray.setImage(trayIcon && !trayIcon.isEmpty() ? trayIcon : iconPath);
+      tray.setImage(trayIcon && !trayIcon.isEmpty() ? trayIcon : trayIconPath);
     }
   } catch (e) {
     if (process.env.NODE_ENV !== 'production') console.warn('[set-tray-badge]', e?.message);
