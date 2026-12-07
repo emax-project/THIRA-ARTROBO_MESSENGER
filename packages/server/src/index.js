@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { startGroupwareSync } from './lib/syncGroupwarePostgres.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -286,6 +287,7 @@ async function main() {
   startCleanupJob();
   startScheduledMemos(io);
   startMailWatch(io);
+  startGroupwareSync();
   const host = process.env.HOST || '0.0.0.0';
   httpServer.listen(PORT, host, () => {
     console.log(`Server running at http://${host}:${PORT}`);

@@ -1,3 +1,4 @@
+import { usesGroupwarePassword, GROUPWARE_PASSWORD_MANAGED } from '../lib/groupwarePassword.js';
 import { archiveMessagesBySender } from '../lib/messageArchive.js';
 import { canResetCredentials } from '../lib/credentialReset.js';
 import { revokeUserSessions } from '../lib/revokeSessions.js';
@@ -654,9 +655,10 @@ usersRouter.post('/:id/reset-password', async (req, res) => {
 
     const target = await prisma.user.findUnique({
       where: { id: req.params.id },
-      select: { id: true, name: true, email: true, adminGranted: true, auditGranted: true },
+      select: { id: true, name: true, email: true, externalEmpId: true, adminGranted: true, auditGranted: true },
     });
     if (!target) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+    if (usesGroupwarePassword(target)) return res.status(400).json({ error: GROUPWARE_PASSWORD_MANAGED });
     if (!canResetCredentials(actor, target, getAdminEmails())) {
       return res.status(403).json({ error: 'ROOT_ADMIN_ONLY' });
     }

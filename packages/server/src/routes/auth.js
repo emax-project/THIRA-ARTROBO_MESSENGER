@@ -1,3 +1,5 @@
+import { authenticateGroupware, findGroupwareIdentity } from '../lib/groupwareAuth.js';
+import { usesGroupwarePassword, GROUPWARE_PASSWORD_MANAGED } from '../lib/groupwarePassword.js';
 import { revokeUserSessions } from '../lib/revokeSessions.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
@@ -47,6 +49,10 @@ async function findLocalUserForLogin(identifier) {
     const user = await prisma.user.findUnique({ where: { email } });
     if (user) return user;
   }
+  if (process.env.GROUPWARE_AUTH_ENABLED === 'true') {
+    const externalEmpId = await findGroupwareIdentity(raw);
+    if (externalEmpId) return prisma.user.findUnique({ where: { externalEmpId } });
+  }
   return null;
 }
 
@@ -57,6 +63,9 @@ function loginErrorStatus(code) {
 }
 
 function loginErrorMessage(code) {
+  if (code === 'GROUPWARE_UNAVAILABLE') return '그룹웨어 인증 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.';
+  if (code === 'GROUPWARE_ACCOUNT_DISABLED') return '그룹웨어에서 사용이 중지된 계정입니다.';
+  if (code === 'GROUPWARE_ACCOUNT_LOCKED') return '그룹웨어 계정이 잠겨 있습니다.';
   if (code === 'ACCOUNT_LOCKED') return '로그인 시도가 많아 계정이 잠겼습니다. 잠시 후 다시 시도해 주세요.';
   if (code === 'LDAP_UNAVAILABLE' || code === 'LDAP_NOT_CONFIGURED' || code === 'LDAP_ERROR') {
     return 'LDAP 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.';
@@ -136,10 +145,13 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
 
     // 거래처 자동계정처럼 공용 초기비밀번호로 생성된 로컬 계정은 DB에 저장된
     // mustChangePassword 플래그로 강제 변경 여부가 결정된다.
-    let mustChangePassword = !!user.mustChangePassword;
+    let mustChangePassword = usesGroupwarePassword(user) ? false : !!user.mustChangePassword;
     const useLdap = isLdapEnabled() && !isLocalExceptionEmail(user.email);
 
-    if (useLdap) {
+    if (usesGroupwarePassword(user)) {
+      const result = await checkPassword(user, password);
+      if (!result.ok) return res.status(result.code === 'PASSWORD_MISMATCH' ? 401 : result.status).json({ error: loginErrorMessage(result.code) });
+    } else if (useLdap) {
       const uid = loginIdentifierToUid(user.email) || loginIdentifierToUid(identifier);
       let result;
       try {
@@ -184,6 +196,7 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
 
     return await issueLogin(req, res, user, mustChangePassword);
   } catch (err) {
+    if (process.env.GROUPWARE_AUTH_ENABLED === 'true') return res.status(503).json({ error: loginErrorMessage('GROUPWARE_UNAVAILABLE') });
     console.error('[auth/login]', err);
     const msg = err?.code === 'P1001' ? '데이터베이스에 연결할 수 없습니다. DB가 실행 중인지 확인해 주세요.' : '로그인 실패';
     return res.status(500).json({ error: msg });
@@ -244,9 +257,10 @@ authRouter.put('/password', authMiddleware, async (req, res) => {
 
     const user = await prisma.user.findUnique({
       where: { id: req.userId },
-      select: { id: true, email: true, password: true },
+      select: { id: true, email: true, password: true, externalEmpId: true },
     });
     if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+    if (usesGroupwarePassword(user)) return res.status(400).json({ error: GROUPWARE_PASSWORD_MANAGED });
 
     if (isLdapEnabled() && !isLocalExceptionEmail(user.email)) {
       try {
@@ -283,6 +297,19 @@ authRouter.put('/password', authMiddleware, async (req, res) => {
 
 /** 현재 비밀번호가 맞는지 확인한다. 로그인과 같은 실패 카운터를 공유해 무차별 대입을 막는다. */
 async function checkPassword(user, password) {
+  if (usesGroupwarePassword(user)) {
+    if (isLocked(user.id)) return { ok: false, status: 423, code: 'ACCOUNT_LOCKED' };
+    const result = await authenticateGroupware(user, password);
+    if (result.ok) recordSuccess(user.id);
+    else if (result.code === 'PASSWORD_MISMATCH') {
+      recordFailure(user.id);
+      if (isLocked(user.id)) {
+        await revokeUserSessions(user.id);
+        return { ok: false, status: 423, code: 'ACCOUNT_LOCKED' };
+      }
+    }
+    return !result.ok && result.status === 401 ? { ...result, status: 400 } : result;
+  }
   if (isLdapEnabled() && !isLocalExceptionEmail(user.email)) {
     try {
       const result = await authenticateLdap(loginIdentifierToUid(user.email), password);
@@ -316,7 +343,7 @@ authRouter.post('/verify-password', mfaGuessLimiter, authMiddleware, async (req,
     if (!password) return res.status(400).json({ error: 'PASSWORD_REQUIRED' });
     const user = await prisma.user.findUnique({
       where: { id: req.userId },
-      select: { id: true, email: true, password: true },
+      select: { id: true, email: true, password: true, externalEmpId: true },
     });
     if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
     const result = await checkPassword(user, password);
