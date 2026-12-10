@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useThemeStore } from '../../store';
 import { cn } from '../../utils/cn';
 import UICloseButton from './UICloseButton';
@@ -27,7 +28,7 @@ export default function UIModal({
   const isDark = useThemeStore((s) => s.isDark);
   const close = closable ? onClose : undefined;
 
-  return (
+  const content = (
     <div
       className={cn(
         'inset-0 flex items-center justify-center bg-black/50 p-2',
@@ -73,4 +74,7 @@ export default function UIModal({
       </div>
     </div>
   );
+  // Keep profile/password and confirmation dialogs above the settings top layer.
+  const workspace = document.querySelector('dialog.settings-workspace[open]');
+  return workspace ? createPortal(content, workspace) : content;
 }

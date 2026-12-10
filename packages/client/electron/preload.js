@@ -24,6 +24,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   notifyAppReady: () => ipcRenderer.send('app-ready'),
   sendDebugLog: (payload) => ipcRenderer.send('debug-log', payload),
   openSecondWindow: () => ipcRenderer.invoke('open-second-window'),
+  openPreferencesWindow: (scope, section) => ipcRenderer.invoke('open-preferences-window', scope, section),
+  onPreferencesNavigate: (callback) => {
+    const listener = (_, payload) => callback(payload);
+    ipcRenderer.on('preferences:navigate', listener);
+    return () => ipcRenderer.removeListener('preferences:navigate', listener);
+  },
   openChatWindow: (roomId) => ipcRenderer.invoke('open-chat-window', roomId),
   openKanbanWindow: (roomId) => ipcRenderer.invoke('open-kanban-window', roomId),
   openGanttWindow: (roomId) => ipcRenderer.invoke('open-gantt-window', roomId),

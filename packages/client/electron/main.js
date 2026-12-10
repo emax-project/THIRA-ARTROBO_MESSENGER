@@ -790,6 +790,19 @@ function openSecondWindow() {
   });
 }
 
+function openPreferencesWindow(scope, section) {
+  const allowed = {personal: ['account','security','notifications','display','chat','files','about','audit'], admin: ['company','integrations','security','files','register','org','users']};
+  if (!allowed[scope]?.includes(section)) return;
+  const existing = BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.__emaxInitialRoute?.startsWith('/preferences/'));
+  if (existing) {
+    if (existing.isMinimized()) existing.restore();
+    existing.webContents.send('preferences:navigate', {scope, section});
+    existing.focus();
+    return;
+  }
+  createWindow({width:1040,height:800,minWidth:760,minHeight:560,secondWindow:true,initialRoute:`/preferences/${scope}/${section}`});
+}
+
 function openChatWindow(roomId) {
   const chatWindows = BrowserWindow.getAllWindows().filter(
     (w) => !w.isDestroyed() && typeof w.__emaxInitialRoute === 'string' && w.__emaxInitialRoute.startsWith('/chat/'),
@@ -925,6 +938,7 @@ ipcMain.on('socket-relay:event', (event, msg) => {
   broadcastRelayEvent({ event: msg.event, args: Array.isArray(msg.args) ? msg.args : [] });
 });
 
+ipcMain.handle('open-preferences-window', (_, scope, section) => openPreferencesWindow(scope, section));
 ipcMain.handle('open-chat-window', (_, roomId) => {
   if (roomId) openChatWindow(roomId);
 });

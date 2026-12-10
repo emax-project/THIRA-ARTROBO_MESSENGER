@@ -120,6 +120,7 @@ type RightContentRouterProps = {
     onDeleteEvent: (eventId: string) => void | Promise<void>;
   };
   settingsProps: {
+    standalone?: boolean;
     notificationsSnoozedUntil: number;
     notificationSoundEnabled: boolean;
     notificationPopupEnabled: boolean;
@@ -146,8 +147,6 @@ type RightContentRouterProps = {
     onStatusNoteChange?: (value: string) => void;
     extensionInput?: string;
     onExtensionChange?: (value: string) => void;
-    deskPhoneInput?: string;
-    onDeskPhoneChange?: (value: string) => void;
     onSaveStatusProfile?: () => void;
     awayMinutes?: number;
     onAwayMinutesChange?: (minutes: number) => void;
@@ -323,6 +322,7 @@ function RightContentRouter({
       {activePanel === 'settings' && (
         <Suspense fallback={<PanelLoadingFallback />}>
           <SettingsPanel
+            standalone={settingsProps.standalone}
             panelWrapStyle={panelWrapStyle}
             isDark={isDark}
             isNarrowLayout={isNarrowLayout}
@@ -353,8 +353,6 @@ function RightContentRouter({
             onStatusNoteChange={settingsProps.onStatusNoteChange}
             extensionInput={settingsProps.extensionInput}
             onExtensionChange={settingsProps.onExtensionChange}
-            deskPhoneInput={settingsProps.deskPhoneInput}
-            onDeskPhoneChange={settingsProps.onDeskPhoneChange}
             onSaveStatusProfile={settingsProps.onSaveStatusProfile}
             awayMinutes={settingsProps.awayMinutes}
             onAwayMinutesChange={settingsProps.onAwayMinutesChange}

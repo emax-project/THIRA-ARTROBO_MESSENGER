@@ -219,10 +219,16 @@ const ChatBubbleList = forwardRef<ChatBubbleListHandle, ChatBubbleListProps>(fun
         }
         if (m.id === firstUnreadMessageId) {
           elements.push(
-            <div key={`unread-${m.id}`} className="flex items-center justify-center py-2.5 px-4 mx-4 my-2 border-l-4 border-slate-900 rounded-lg animate-[unread-divider-pulse_2s_ease-in-out_3] bg-blue-500/10">
-              <span className={cn('text-xs font-semibold', isDark ? 'text-blue-100' : 'text-slate-900')}>
-                새 메시지
-              </span>
+            <div
+              key={`unread-${m.id}`}
+              role="separator"
+              aria-label="새 메시지"
+              className="flex items-center gap-3 mx-4 my-3"
+              style={{ color: isDark ? 'var(--color-brand-light)' : 'var(--color-brand-dark)' }}
+            >
+              <span className="h-px flex-1 opacity-30" style={{ background: 'currentColor' }} aria-hidden="true" />
+              <span className="shrink-0 text-[11px] font-medium leading-5">새 메시지</span>
+              <span className="h-px flex-1 opacity-30" style={{ background: 'currentColor' }} aria-hidden="true" />
             </div>
           );
         }

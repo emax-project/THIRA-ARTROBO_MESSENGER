@@ -211,3 +211,56 @@ body.electron-pinned .electron-drag {
 }
 .board-content-html[data-dark="true"] code { background: rgba(255,255,255,0.1); }
 .board-content-html[data-dark="true"] pre { background: rgba(255,255,255,0.06); }
+
+/* Settings stays usable on small phones without a constrained desktop dialog. */
+@media (max-width: 639px) {
+  dialog.settings-workspace {
+    width: 100vw !important;
+    height: 100dvh !important;
+    margin: 0;
+    border-radius: 0;
+  }
+}
+
+/* More: profile, personal status and two-column shortcuts. */
+.more-home { --more-muted:#818896; --more-hover:#f3f6fb; --more-line:#eef0f4; --more-icon-bg:color-mix(in srgb,var(--more-accent) 8%,white); --more-icon-color:var(--more-accent); }
+.more-home[data-dark="true"] { --more-muted:#a5b1c2; --more-hover:#2c3a4e; --more-line:#354155; --more-icon-bg:color-mix(in srgb,var(--more-accent) 22%,#202a39); --more-icon-color:color-mix(in srgb,var(--more-accent) 40%,white); }
+.more-heading { display:flex; align-items:center; justify-content:space-between; padding:22px 26px 14px; }
+.more-heading h2 { margin:0; font-size:20px; font-weight:700; letter-spacing:-.5px; }
+.more-body { padding:4px 24px 26px; }
+.more-profile { display:flex; align-items:center; gap:14px; width:100%; padding:14px 0 24px; text-align:left; border-radius:12px; }
+.more-profile-text { flex:1; min-width:0; }
+.more-profile-text strong { display:block; font-size:22px; font-weight:700; letter-spacing:-.6px; }
+.more-profile-text > span { display:block; margin-top:5px; font-size:12px; color:var(--more-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.more-role { flex-shrink:0; border-radius:30px; padding:6px 9px; background:var(--more-icon-bg); color:var(--more-icon-color); font-size:11px; font-weight:600; }
+.more-admin-section { padding:8px 0 20px; border-bottom:1px solid var(--more-line); }
+.more-admin { display:flex; align-items:center; gap:13px; width:100%; min-height:78px; padding:16px 14px; text-align:left; border:1px solid var(--more-line); border-radius:16px; background:transparent; transition:background .15s,border-color .15s; }
+.more-admin:hover, .more-admin:focus-visible { background:var(--more-icon-bg); border-color:color-mix(in srgb,var(--more-icon-color) 24%,transparent); }
+.more-admin .more-icon { width:40px; height:40px; border-radius:13px; }
+.more-admin > span:nth-child(2) { flex:1; min-width:0; }
+.more-admin .more-chevron { flex-shrink:0; font-size:24px; padding-left:8px; transition:color .15s; }
+.more-admin:hover .more-chevron { color:var(--more-icon-color); }
+.more-admin strong { display:block; font-size:14px; font-weight:600; }
+.more-admin small { display:block; margin-top:5px; color:var(--more-muted); font-size:11px; }
+.more-chevron { margin-left:auto; color:var(--more-muted); font-size:22px; font-weight:400; }
+.more-menu-section { padding-top:26px; }
+.more-menu-section h3 { margin:0 0 13px 4px; color:var(--more-muted); font-size:11px; font-weight:500; }
+.more-menu-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 8px; }
+.more-menu-item { display:flex; align-items:center; gap:11px; min-width:0; padding:15px 7px; border-radius:13px; text-align:left; font-size:14px; font-weight:500; transition:background .15s; }
+.more-menu-item:hover { background:var(--more-hover); }
+.more-icon { display:grid; place-items:center; width:37px; height:37px; flex-shrink:0; border-radius:12px; background:var(--more-icon-bg); color:var(--more-icon-color); }
+.more-icon svg { width:23px; height:23px; stroke-width:1.8; }
+.more-footer { padding:10px 20px 20px; border-top:8px solid var(--more-hover); }
+.more-info { width:100%; display:flex; align-items:center; gap:10px; padding:16px 10px; border-radius:11px; font-size:12px; transition:background .15s; }
+.more-info:hover { background:var(--more-hover); }
+.more-info svg { width:19px; height:19px; color:var(--more-muted); }
+.more-version { margin-left:auto; color:var(--more-muted); font-size:11px; }
+.more-session-actions { border-top:1px solid var(--more-line); padding-top:8px; margin-top:4px; }
+.more-session-button { display:flex; align-items:center; gap:10px; width:100%; text-align:left; border-radius:11px; padding:12px 10px; color:var(--more-muted); font-size:12px; transition:background .15s,color .15s; }
+.more-session-button svg { width:18px; height:18px; }
+.more-session-button:hover { background:var(--more-hover); color:inherit; }
+.more-logout:hover { background:#fff0f0; color:#d34c58; }
+.more-home[data-dark="true"] .more-logout:hover { background:#512e3a; color:#ffa4ae; }
+.more-home button:focus-visible { outline:2px solid var(--more-icon-color); outline-offset:3px; }
+@media (prefers-reduced-motion: reduce) { .more-home button { transition:none; } }
+@media (max-width:350px) { .more-body { padding-left:16px; padding-right:16px; } .more-role { display:none; } .more-menu-item { gap:7px; font-size:12px; } }

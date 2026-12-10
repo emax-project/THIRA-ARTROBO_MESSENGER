@@ -1,700 +1,115 @@
-import { memo, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import UserAvatar from '../../../components/UserAvatar';
-import { PanelTitleRow, panelTitleRowBg } from '../../../components/PanelDragHeader';
-import { cn } from '../../../utils/cn';
-import { useAuthStore } from '../../../store';
-import { usersApi, authApi } from '../../../api';
-import { formatJobTitle } from '../../../utils/orgTree';
-import { ORG_THEMES, type OrgThemeId } from '../../../utils/orgTheme';
-import UIModal from '../../../components/ui/UIModal';
-import { useAccentStyles } from '../../../hooks/useAccentStyles';
+import { memo, useEffect, useRef, useState } from 'react';
+import SettingsContent, { type SettingsPanelProps } from './SettingsContent';
 import AdminSection from './AdminSection';
 import AuditSection from './AuditSection';
-import PasswordChangeModal from './PasswordChangeModal';
-import MfaSettingsModal from './MfaSettingsModal';
+import ToastProvider from '../../../components/ui/ToastProvider';
+import UserAvatar from '../../../components/UserAvatar';
+import { useAccentStyles } from '../../../hooks/useAccentStyles';
+import { MAC_TOP_INSET } from '../../../utils/electronChrome';
 
-type StatusOption = { id: string; label: string };
-
-/** 연락처 수정 모달 */
-function ProfileEditModal({ isDark, onClose }: { isDark: boolean; onClose: () => void }) {
-  const accent = useAccentStyles(isDark);
-  const authUser = useAuthStore((s) => s.user);
-  const queryClient = useQueryClient();
-  const [phone, setPhone] = useState(authUser?.phone ?? '');
-  const [deskPhone, setDeskPhone] = useState(authUser?.deskPhone ?? '');
-  const [extension, setExtension] = useState(authUser?.extension ?? '');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const inputStyle = { width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${isDark ? '#475569' : '#e2e8f0'}`, background: isDark ? '#1e293b' : '#fff', color: isDark ? '#e2e8f0' : '#333', fontSize: 14, boxSizing: 'border-box' as const };
-  const labelStyle = { display: 'block', fontSize: 12, color: isDark ? '#94a3b8' : '#64748b', marginBottom: 4 };
-
-  const save = async () => {
-    setError(null);
-    setSaving(true);
-    try {
-      await usersApi.updateProfile({
-        phone: phone.trim() || null,
-        deskPhone: deskPhone.trim() || null,
-        extension: extension.trim() || null,
-      });
-      const { user: u } = await authApi.me();
-      if (u) useAuthStore.getState().setAuth(u, useAuthStore.getState().token);
-      queryClient.invalidateQueries({ queryKey: ['org'] });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '프로필 저장에 실패했습니다.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <UIModal title="프로필 수정" onClose={onClose} width={380}>
-      <div style={{ padding: 16, display: 'flex', flexDirection: 'column' as const, gap: 10 }}>
-        <div>
-          <label style={labelStyle}>휴대전화</label>
-          <input
-            autoFocus
-            type="text"
-            value={phone}
-            onChange={(e) => { setPhone(e.target.value); setError(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') void save(); }}
-            placeholder="010-1234-5678"
-            maxLength={50}
-            style={{ ...inputStyle, ...accent.inputStyle }}
-          />
-        </div>
-        <div>
-          <label style={labelStyle}>자리 전화번호</label>
-          <input
-            type="text"
-            value={deskPhone}
-            onChange={(e) => { setDeskPhone(e.target.value); setError(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') void save(); }}
-            placeholder="02-1234-5678"
-            maxLength={30}
-            style={{ ...inputStyle, ...accent.inputStyle }}
-          />
-        </div>
-        <div>
-          <label style={labelStyle}>내선번호</label>
-          <input
-            type="text"
-            value={extension}
-            onChange={(e) => { setExtension(e.target.value); setError(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') void save(); }}
-            placeholder="1234"
-            maxLength={30}
-            style={{ ...inputStyle, ...accent.inputStyle }}
-          />
-        </div>
-        {error && <div style={{ fontSize: 12, color: '#ef4444' }}>{error}</div>}
-        <div style={{ display: 'flex', gap: 8, marginTop: 2 }}>
-          <button
-            type="button"
-            className="flex-1 px-4 py-2 border-none rounded-lg bg-gradient-to-br from-brand-light to-brand-dark text-white text-[13px] font-semibold cursor-pointer disabled:opacity-60"
-            style={accent.primaryStyle}
-            disabled={saving}
-            onClick={() => void save()}
-          >
-            {saving ? '저장 중...' : '저장'}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className={cn(
-              'px-4 py-2 rounded-lg border text-[13px] font-semibold cursor-pointer',
-              isDark ? 'border-slate-600 bg-transparent text-slate-200' : accent.custom ? 'border-[var(--color-brand-dark)] bg-transparent text-[var(--color-brand-dark)]' : 'border-slate-200 bg-transparent text-slate-700',
-            )}
-          >
-            취소
-          </button>
-        </div>
-      </div>
-    </UIModal>
-  );
-}
-
-/** 아바타 카드 안에 들어가는 내 정보 수정 버튼들. */
-function ProfileActions({ isDark }: { isDark: boolean }) {
-  const accent = useAccentStyles(isDark);
-  const [editOpen, setEditOpen] = useState(false);
-  const [pwOpen, setPwOpen] = useState(false);
-  const [mfaOpen, setMfaOpen] = useState(false);
-
-  const btnStyle = {
-    flex: 1,
-    minWidth: 0,
-    padding: '9px 12px',
-    borderRadius: 10,
-    border: `1px solid ${isDark ? 'rgba(226,232,240,0.16)' : 'rgba(23,32,51,0.10)'}`,
-    background: isDark ? 'rgba(226,232,240,0.06)' : 'rgba(255,255,255,0.72)',
-    color: isDark ? '#dbe4f0' : '#3b4a61',
-    fontSize: 12.5,
-    fontWeight: 600,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap' as const,
-  };
-
-  return (
-    <>
-      <button
-        type="button"
-        style={{ ...btnStyle, ...accent.secondaryStyle }}
-        className="transition-colors hover:brightness-95"
-        onClick={() => setEditOpen(true)}
-      >
-        프로필 수정
-      </button>
-      <button
-        type="button"
-        style={{ ...btnStyle, ...accent.secondaryStyle }}
-        className="transition-colors hover:brightness-95"
-        onClick={() => setPwOpen(true)}
-      >
-        비밀번호 변경
-      </button>
-      <button
-        type="button"
-        style={{ ...btnStyle, ...accent.secondaryStyle }}
-        className="transition-colors hover:brightness-95"
-        onClick={() => setMfaOpen(true)}
-      >
-        2차 인증
-      </button>
-      {editOpen && <ProfileEditModal isDark={isDark} onClose={() => setEditOpen(false)} />}
-      {pwOpen && <PasswordChangeModal isDark={isDark} onClose={() => setPwOpen(false)} />}
-      {mfaOpen && <MfaSettingsModal isDark={isDark} onClose={() => setMfaOpen(false)} />}
-    </>
-  );
-}
-
-type SettingsPanelProps = {
-  panelWrapStyle: (maxWidth: number) => { className: string; style: React.CSSProperties };
-  isDark: boolean;
-  isNarrowLayout: boolean;
-  user: { id: string; name?: string | null; email?: string | null; avatarUrl?: string | null; isAdmin?: boolean; isAuditor?: boolean; phone?: string | null; jobTitle?: string | null } | null | undefined;
-  notificationsSnoozedUntil: number;
-  notificationSoundEnabled: boolean;
-  notificationPopupEnabled: boolean;
-  snoozeNotifications: (minutes: number) => void;
-  clearSnooze: () => void;
-  toggleNotificationSound: () => void;
-  toggleNotificationPopup: () => void;
-  toggleDark: () => void;
-  accentTheme: OrgThemeId;
-  onAccentThemeChange: (id: OrgThemeId) => void;
-  hasElectron: boolean;
-  canCheckUpdates: boolean;
-  appVersion: string | null;
-  updateStatus: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'latest';
-  updateVersion: string | null;
-  updateError: string | null;
-  requiresManualInstall: boolean;
-  handleCheckForUpdates: () => void | Promise<void>;
-  handleQuitAndInstall: () => void | Promise<void>;
-  handleOpenUpdateDownload: () => void | Promise<void>;
-  handleOpenReleasesPage: () => void;
-  statusInput: string;
-  statusNote?: string;
-  onStatusNoteChange?: (value: string) => void;
-  extensionInput?: string;
-  onExtensionChange?: (value: string) => void;
-  deskPhoneInput?: string;
-  onDeskPhoneChange?: (value: string) => void;
-  onSaveStatusProfile?: () => void;
-  awayMinutes?: number;
-  onAwayMinutesChange?: (minutes: number) => void;
-  downloadPath?: string | null;
-  askSaveAs?: boolean;
-  onPickDownloadPath?: () => void;
-  onClearDownloadPath?: () => void;
-  onToggleAskSaveAs?: () => void;
-  statusOptions: StatusOption[];
-  renderStatusIcon: (status: string, size?: number) => ReactNode;
-  handleSetStatus: (msg: string) => Promise<void> | void;
-  notificationStatus: string;
-  onSelectAvatarFile: (file: File) => void;
-  onDeleteAvatar: () => Promise<void>;
-  onTestNotification: () => void;
-  onRequestNotificationPermission: () => Promise<void> | void;
-  onLogout: () => void;
-  onQuit?: () => void;
+const personal = [
+  ['account', '계정', '프로필과 연락처'], ['security', '보안', '비밀번호와 2차 인증'],
+  ['notifications', '알림', '소리와 팝업 알림'], ['display', '화면', '테마와 색상'],
+  ['chat', '채팅·상태', '상태 메시지와 내선번호'], ['files', '파일 저장', '다운로드 폴더'], ['about', '앱 정보', '버전과 업데이트'],
+] as const;
+const admin = [
+  ['company', '회사 정보', '로그인 화면 회사명과 로고'], ['integrations', '업무 연동', '그룹웨어·메일·SSO'],
+  ['security', '보안 정책', '화면 잠금과 인증 정책'], ['files', '파일·보관', '파일 전송과 보관 기간'],
+  ['register', '사용자 등록', '사용자 추가와 CSV 등록'], ['org', '부서·직급', '조직과 표시 순서'], ['users', '사용자 관리', '계정과 권한'],
+] as const;
+const paths: Record<string, string> = {
+ account: 'M20 21v-2a7 7 0 0 0-14 0v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
+ security: 'M12 3 3 7v5c0 5 9 9 9 9s9-4 9-9V7z M8 12l3 3 5-6',
+ notifications: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',
+ display: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2 M16 12a4 4 0 1 0-8 0 4 4 0 0 0 8 0',
+ chat: 'M21 11a9 9 0 0 1-9 9H3l2-5a9 9 0 1 1 16-4 M8 10h8 M8 14h5',
+ files: 'M3 7V4h7l2 3h9v13H3z', about: 'M12 11v6 M12 7h.01 M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0',
+ company: 'M4 21V3h16v18 M8 7h1 M15 7h1 M8 11h1 M15 11h1 M10 21v-5h4v5',
+ integrations: 'M10 14l4-4 M8 16l-2 2a4 4 0 0 1-6-6l4-4 M16 8l2-2a4 4 0 0 1 6 6l-4 4',
+ register: 'M16 21v-2a6 6 0 0 0-12 0v2 M14 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0 M20 8v6 M17 11h6',
+ org: 'M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4 M5 16v-4h14v4',
+ logout: 'M10 3H4v18h6 M10 12h12 M18 8l4 4-4 4',
+ quit: 'M12 2v10 M6 5a9 9 0 1 0 12 0',
+ gear: 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z M16 12a4 4 0 1 0-8 0 4 4 0 0 0 8 0',
+ users: 'M16 21v-2a6 6 0 0 0-12 0v2 M14 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0 M18 4a4 4 0 0 1 0 8 M19 15a5 5 0 0 1 3 4v2',
 };
-
-function SettingsPanel({
-  panelWrapStyle,
-  isDark,
-  isNarrowLayout,
-  user,
-  notificationsSnoozedUntil,
-  notificationSoundEnabled,
-  notificationPopupEnabled,
-  snoozeNotifications,
-  clearSnooze,
-  toggleNotificationSound,
-  toggleNotificationPopup,
-  toggleDark,
-  accentTheme,
-  onAccentThemeChange,
-  hasElectron,
-  canCheckUpdates,
-  appVersion,
-  updateStatus,
-  updateVersion,
-  updateError,
-  requiresManualInstall,
-  handleCheckForUpdates,
-  handleQuitAndInstall,
-  handleOpenUpdateDownload,
-  handleOpenReleasesPage,
-  statusInput,
-  statusNote = '',
-  onStatusNoteChange,
-  extensionInput = '',
-  onExtensionChange,
-  deskPhoneInput = '',
-  onDeskPhoneChange,
-  onSaveStatusProfile,
-  awayMinutes = 10,
-  onAwayMinutesChange,
-  downloadPath = null,
-  askSaveAs = false,
-  onPickDownloadPath,
-  onClearDownloadPath,
-  onToggleAskSaveAs,
-  statusOptions,
-  renderStatusIcon,
-  handleSetStatus,
-  notificationStatus,
-  onSelectAvatarFile,
-  onDeleteAvatar,
-  onTestNotification,
-  onRequestNotificationPermission,
-  onLogout,
-  onQuit,
-}: SettingsPanelProps) {
-  const wrap = panelWrapStyle(760);
-  // 관리자가 감사·관리자 권한을 부여/해제해도 재로그인 없이 반영되도록, 설정을 열 때 내 정보를 다시 읽는다.
-  useEffect(() => {
-    let alive = true;
-    authApi.me()
-      .then(({ user: u }) => {
-        if (alive && u) useAuthStore.getState().setAuth(u, useAuthStore.getState().token);
-      })
-      .catch(() => { /* 네트워크 오류는 무시하고 기존 정보를 유지 */ });
-    return () => { alive = false; };
-  }, []);
-  const accent = useAccentStyles(isDark, accentTheme);
-  const toggleColor = accent.custom ? accent.theme.accent : '#171717';
-  return (
-    <div className={wrap.className} style={wrap.style}>
-      <PanelTitleRow
-        isDark={isDark}
-        title="설정"
-        className={accent.custom ? '[&_h3]:text-[var(--color-brand-dark)] border-[rgba(var(--color-brand-dark-rgb),0.2)]' : panelTitleRowBg(isDark)}
-        style={accent.custom ? { background: accent.theme.headerBg } : undefined}
-      />
-      <div className="flex-1 min-h-0 overflow-auto flex flex-col gap-3" style={{ padding: isNarrowLayout ? 14 : 24 }}>
-        <div
-          style={{
-            position: 'relative',
-            padding: '26px 20px 20px',
-            borderRadius: 14,
-            border: `1px solid ${isDark ? '#3f4d63' : accent.custom ? accent.theme.activeBg : '#e3e9fb'}`,
-            background: isDark
-              ? 'linear-gradient(160deg, #3a4759 0%, #2f3a4b 100%)'
-              : accent.custom ? `linear-gradient(160deg, ${accent.theme.headerBg} 0%, ${accent.theme.activeBg} 100%)` : 'linear-gradient(160deg, #f6f8ff 0%, #eaf0fd 100%)',
-            display: 'flex',
-            flexDirection: 'column' as const,
-            alignItems: 'center',
-            gap: 14,
-          }}
-        >
-          {/* 아바타 + 사진 동작. 버튼을 따로 두지 않고 아바타 위에 얹는다 */}
-          <div style={{ position: 'relative', width: 88, height: 88, flexShrink: 0 }}>
-            <div
-              style={{
-                width: 88,
-                height: 88,
-                borderRadius: 24,
-                background: isDark ? '#4a5769' : accent.custom ? accent.theme.activeBg : '#dfe6f5',
-                overflow: 'hidden',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: isDark
-                  ? '0 6px 18px rgba(0,0,0,0.28), inset 0 0 0 1px rgba(255,255,255,0.06)'
-                  : '0 6px 18px rgba(37,64,128,0.10), inset 0 0 0 1px rgba(255,255,255,0.7)',
-              }}
-            >
-              {user?.avatarUrl ? (
-                <UserAvatar
-                  userId={user.id}
-                  name={user.name || ''}
-                  avatarUrlPath={user.avatarUrl}
-                  imgStyle={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 24 }}
-                  initialStyle={{ fontSize: 34, fontWeight: 700, color: isDark ? '#e2e8f0' : accent.custom ? accent.theme.activeText : 'rgba(60,30,30,0.85)' }}
-                />
-              ) : (
-                <span style={{ fontSize: 34, fontWeight: 700, color: isDark ? '#e2e8f0' : accent.custom ? accent.theme.activeText : 'rgba(60,30,30,0.85)' }}>
-                  {user?.name?.trim()[0]?.toUpperCase() || '?'}
-                </span>
-              )}
-            </div>
-
-            <label
-              title="사진 변경"
-              className={cn(
-                'absolute flex items-center justify-center rounded-full cursor-pointer transition-transform hover:scale-105',
-              )}
-              style={{
-                right: -2,
-                bottom: -2,
-                width: 30,
-                height: 30,
-                background: isDark ? '#e2e8f0' : toggleColor,
-                color: isDark ? '#1e293b' : '#fff',
-                boxShadow: '0 2px 8px rgba(0,0,0,0.22)',
-              }}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M14.5 4h-5L8 6H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-4l-1.5-2Z" />
-                <circle cx="12" cy="12.5" r="3.5" />
-              </svg>
-              <span className="sr-only">사진 변경</span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/gif,image/webp"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) onSelectAvatarFile(f);
-                  e.target.value = '';
-                }}
-              />
-            </label>
-
-            {user?.avatarUrl && (
-              <button
-                type="button"
-                title="사진 삭제"
-                aria-label="사진 삭제"
-                onClick={() => void onDeleteAvatar()}
-                className="absolute flex items-center justify-center rounded-full border-none cursor-pointer transition-transform hover:scale-105"
-                style={{
-                  // 사진 위에 얹히므로 어떤 색 위에서도 읽히도록 어두운 반투명으로 둔다
-                  right: 3,
-                  top: 3,
-                  width: 22,
-                  height: 22,
-                  background: 'rgba(15,23,42,0.55)',
-                  color: '#fff',
-                  backdropFilter: 'blur(2px)',
-                }}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
-                  <path d="M18 6 6 18M6 6l12 12" />
-                </svg>
-              </button>
-            )}
-          </div>
-
-          {/* 이름 · 직급 · 연락 정보 */}
-          <div style={{ textAlign: 'center' as const, display: 'flex', flexDirection: 'column' as const, alignItems: 'center', gap: 5 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' as const, justifyContent: 'center' }}>
-              <span style={{ fontSize: 17, fontWeight: 700, letterSpacing: '-0.01em', color: isDark ? '#f1f5f9' : '#172033' }}>
-                {user?.name || '사용자'}
-              </span>
-              {formatJobTitle(user?.jobTitle) && (
-                <span
-                  style={{
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    background: isDark ? 'rgba(226,232,240,0.12)' : 'rgba(23,32,51,0.06)',
-                    color: isDark ? '#cbd5e1' : '#475569',
-                  }}
-                >
-                  {formatJobTitle(user?.jobTitle)}
-                </span>
-              )}
-            </div>
-            <div style={{ fontSize: 12.5, color: isDark ? '#9fb0c6' : '#64748b' }}>{user?.email}</div>
-            {user?.phone && (
-              <div style={{ fontSize: 12.5, color: isDark ? '#9fb0c6' : '#64748b' }}>{user.phone}</div>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, width: '100%', maxWidth: 320 }}>
-            <ProfileActions isDark={isDark} />
-          </div>
+function Icon({name}: {name: string}) { return <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name] || paths.display}/></svg>; }
+function SettingsPanel(props: SettingsPanelProps) {
+ const initial = window.location.hash.match(/preferences\/(personal|admin)\/([a-z]+)/);
+ const [workspace, setWorkspace] = useState<'personal' | 'admin' | null>(() => props.standalone ? (initial?.[1] === 'admin' ? 'admin' : 'personal') : null);
+ const [section, setSection] = useState(() => props.standalone ? (initial?.[2] || 'account') : 'account');
+ const dialog = useRef<HTMLDialogElement>(null);
+ const entries: ReadonlyArray<readonly [string,string,string]> = workspace === 'admin' ? admin : props.user?.isAuditor ? [...personal, ['audit','감사 조회','대화 조회와 내보내기']] : personal;
+ const selected = entries.find(item => item[0] === section) || entries[0];
+ const open = (scope: 'personal' | 'admin', key: string) => {
+ if (window.electronAPI?.openPreferencesWindow && !props.standalone) {void window.electronAPI.openPreferencesWindow(scope,key); return;}
+ setSection(key); setWorkspace(scope);};
+ useEffect(() => window.electronAPI?.onPreferencesNavigate?.(({scope,section: key}) => {setWorkspace(scope);setSection(key);}), []);
+ useEffect(() => {if(workspace === 'admin' && !props.user?.isAdmin) setWorkspace('personal');}, [workspace,props.user?.isAdmin]);
+ useEffect(() => {
+   if (!workspace || !dialog.current || dialog.current.open) return;
+   if (props.standalone) dialog.current.show();
+   else dialog.current.showModal();
+ }, [workspace, props.standalone]);
+ const titleBarInset = props.standalone && window.electronAPI ? (window.electronAPI.platform === 'darwin' ? MAC_TOP_INSET : 38) : 0;
+ const dark = props.isDark;
+ const accent = useAccentStyles(dark, props.accentTheme);
+ const ink = dark ? '#f1f5f9' : '#20242c';
+ const muted = dark ? '#a5b1c2' : '#777e89';
+ const surface = dark ? '#202a39' : '#fff';
+ return <div className="flex h-full min-h-0 flex-col" style={{color: ink, background: surface}}>
+   {!props.standalone && <>
+   <div className="more-home overflow-auto flex-1" data-dark={dark} style={{'--more-accent': accent.theme.accent || '#000F9F'} as React.CSSProperties}>
+    <header className="more-heading">
+      <h2>더보기</h2>
+    </header>
+    <div className="more-body">
+      <button onClick={() => open('personal', 'account')} className="more-profile">
+        <UserAvatar userId={props.user?.id || ''} name={props.user?.name || ''} avatarUrlPath={props.user?.avatarUrl} style={{width:60,height:60,borderRadius:21,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,fontSize:22,fontWeight:700,background:'var(--more-icon-bg)',color:'var(--more-icon-color)'}}/>
+        <span className="more-profile-text"><strong>{props.user?.name || '내 프로필'}</strong><span>{props.user?.email}</span></span>
+        <span className="more-role">{props.user?.isAdmin ? '관리자' : '내 계정'}<span aria-hidden="true"> ›</span></span>
+      </button>
+      {props.user?.isAdmin && <div className="more-admin-section"><button onClick={() => open('admin','company')} className="more-admin">
+        <span className="more-icon" data-icon="company"><Icon name="company"/></span>
+        <span><strong>관리자 설정</strong><small>회사 · 연동 · 보안 · 조직 관리</small></span><span className="more-chevron" aria-hidden="true">›</span>
+      </button></div>}
+      {props.user?.isAuditor && <button className="more-menu-item" onClick={() => open('personal','audit')}><span className="more-icon"><Icon name="security"/></span><span>감사 조회</span></button>}
+      <section className="more-menu-section" aria-label="설정 바로가기">
+        <h3>나에게 맞게 설정하기</h3>
+        <div className="more-menu-grid">
+          {['account','notifications','display','chat','files','security'].map(key => {
+            const item = personal.find(item => item[0] === key)!;
+            return <button key={key} onClick={() => open('personal',key)} className="more-menu-item">
+              <span className="more-icon" data-icon={key}><Icon name={key}/></span>
+              <span>{key === 'account' ? '프로필' : item[1]}</span>
+            </button>;
+          })}
         </div>
-
-        {user?.isAdmin && <AdminSection isDark={isDark} isNarrowLayout={isNarrowLayout} currentUserId={user?.id} />}
-        {user?.isAuditor && <AuditSection isDark={isDark} />}
-
-        {notificationsSnoozedUntil > Date.now() && <div style={{ padding: '6px 10px', borderRadius: 999, background: isDark ? '#171717' : accent.custom ? accent.theme.accent : '#0f172a', color: '#fff', fontSize: 11, fontWeight: 700, alignSelf: 'flex-start' }}>알림 일시 중지 중</div>}
-        <div style={{ padding: '12px 14px', borderRadius: 10, background: isDark ? '#334155' : '#f8fafc', display: 'flex', flexDirection: 'column' as const, gap: 8 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: isDark ? '#e2e8f0' : '#0f172a' }}>알림 일시 중지</div>
-          {notificationsSnoozedUntil > Date.now() ? (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' as const, gap: 8, fontSize: 12, color: isDark ? '#64748b' : '#64748b' }}>
-              <span>해제: {new Date(notificationsSnoozedUntil).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}</span>
-              <button type="button" className="px-4 py-2 border-none rounded-lg bg-gradient-to-br from-brand-light to-brand-dark text-white text-[13px] font-semibold cursor-pointer" style={accent.primaryStyle} onClick={clearSnooze}>해제</button>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' as const }}>
-              <button type="button" className="px-4 py-2 border-none rounded-lg bg-gradient-to-br from-brand-light to-brand-dark text-white text-[13px] font-semibold cursor-pointer" style={accent.primaryStyle} onClick={() => snoozeNotifications(10)}>10분</button>
-              <button type="button" className="px-4 py-2 border-none rounded-lg bg-gradient-to-br from-brand-light to-brand-dark text-white text-[13px] font-semibold cursor-pointer" style={accent.primaryStyle} onClick={() => snoozeNotifications(60)}>1시간</button>
-            </div>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' as const, gap: 10, padding: '12px 14px', borderRadius: 10, background: isDark ? '#334155' : '#f8fafc' }}>
-          <span style={{ fontSize: 14, fontWeight: 500, color: isDark ? '#e2e8f0' : '#0f172a' }}>알림 소리</span>
-          <button type="button" onClick={toggleNotificationSound} style={{ width: 48, height: 28, borderRadius: 14, border: 'none', background: notificationSoundEnabled ? toggleColor : (isDark ? '#475569' : '#e2e8f0'), cursor: 'pointer', position: 'relative' as const, padding: 0, flexShrink: 0 }}>
-            <span style={{ position: 'absolute' as const, top: 3, left: notificationSoundEnabled ? 23 : 3, width: 22, height: 22, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' as const, gap: 10, padding: '12px 14px', borderRadius: 10, background: isDark ? '#334155' : '#f8fafc' }}>
-          <div style={{ display: 'flex', flexDirection: 'column' as const, gap: 2 }}>
-            <span style={{ fontSize: 14, fontWeight: 500, color: isDark ? '#e2e8f0' : '#0f172a' }}>알림 팝업</span>
-            <span style={{ fontSize: 11.5, color: isDark ? '#94a3b8' : '#64748b' }}>화면 우측 하단에 새 메시지 알림 창을 띄웁니다</span>
-          </div>
-          <button type="button" onClick={toggleNotificationPopup} style={{ width: 48, height: 28, borderRadius: 14, border: 'none', background: notificationPopupEnabled ? toggleColor : (isDark ? '#475569' : '#e2e8f0'), cursor: 'pointer', position: 'relative' as const, padding: 0, flexShrink: 0 }}>
-            <span style={{ position: 'absolute' as const, top: 3, left: notificationPopupEnabled ? 23 : 3, width: 22, height: 22, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
-          </button>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' as const, gap: 10, padding: '12px 14px', borderRadius: 10, background: isDark ? '#334155' : '#f8fafc' }}>
-          <span style={{ fontSize: 14, fontWeight: 700, color: isDark ? '#e2e8f0' : '#0f172a' }}>다크 모드</span>
-          <button type="button" onClick={toggleDark} style={{ width: 48, height: 28, borderRadius: 14, border: 'none', background: isDark ? '#171717' : '#e2e8f0', cursor: 'pointer', position: 'relative' as const, padding: 0, flexShrink: 0 }}>
-            <span style={{ position: 'absolute' as const, top: 3, left: isDark ? 23 : 3, width: 22, height: 22, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
-          </button>
-        </div>
-
-        <div style={{ padding: '12px 14px', borderRadius: 10, background: isDark ? '#334155' : '#f8fafc', display: 'flex', flexDirection: 'column' as const, gap: 10 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: isDark ? '#e2e8f0' : '#0f172a' }}>조직도 색상 테마</div>
-          <div style={{ fontSize: 12, color: isDark ? '#94a3b8' : '#64748b' }}>
-            {isDark
-              ? '다크 모드에서는 항상 기본 색상이 적용됩니다.'
-              : '조직도와 일정, 메모장, 설정 등의 강조색을 바꿉니다. 나만 보이는 화면 설정이에요.'}
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap' as const, gap: 8 }}>
-            {ORG_THEMES.map((t) => {
-              const selected = accentTheme === t.id;
-              const swatchBg = t.id === 'default' ? '#000F9F' : t.accent;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onAccentThemeChange(t.id)}
-                  title={t.label}
-                  disabled={isDark}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: '6px 10px',
-                    borderRadius: 999,
-                    border: selected ? `2px solid ${swatchBg}` : `1px solid ${isDark ? '#475569' : '#e2e8f0'}`,
-                    background: isDark ? '#1e293b' : '#fff',
-                    cursor: isDark ? 'default' : 'pointer',
-                    opacity: isDark ? 0.5 : 1,
-                    fontSize: 12,
-                    fontWeight: selected ? 700 : 500,
-                    color: isDark ? '#e2e8f0' : '#334155',
-                  }}
-                >
-                  <span style={{ width: 14, height: 14, borderRadius: '50%', background: swatchBg, flexShrink: 0 }} />
-                  {t.label}
-                  {selected && <span style={{ color: swatchBg }}>✓</span>}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div style={{ padding: '12px 14px', borderRadius: 10, background: isDark ? '#334155' : '#f8fafc', display: 'flex', flexDirection: 'column' as const, gap: 10 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: isDark ? '#e2e8f0' : '#0f172a' }}>자리비움 자동 전환</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' as const }}>
-            <select
-              value={awayMinutes}
-              onChange={(e) => onAwayMinutesChange?.(Number(e.target.value))}
-              className={cn('rounded-lg border px-2.5 py-1.5 text-[13px] font-semibold', isDark ? 'border-slate-600 bg-slate-800 text-slate-200' : accent.custom ? 'border-[rgba(var(--color-brand-dark-rgb),0.3)] bg-white text-slate-900 focus:border-[var(--color-brand-dark)]' : 'border-slate-200 bg-white text-slate-800')}
-            >
-              {[5, 10, 15, 30, 60].map((m) => (
-                <option key={m} value={m}>{m}분</option>
-              ))}
-            </select>
-            <span style={{ fontSize: 12, color: isDark ? '#94a3b8' : '#64748b' }}>입력 없으면 자리비움으로 전환</span>
-          </div>
-        </div>
-
-        {hasElectron && (
-          <div style={{ padding: '12px 14px', borderRadius: 10, background: isDark ? '#334155' : '#f8fafc', display: 'flex', flexDirection: 'column' as const, gap: 10 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: isDark ? '#e2e8f0' : '#0f172a' }}>첨부파일 저장 경로</div>
-            <div style={{ fontSize: 12, color: isDark ? '#94a3b8' : '#64748b', wordBreak: 'break-all' as const }}>
-              {downloadPath || '브라우저 기본 다운로드 폴더'}
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' as const }}>
-              <button type="button" className="px-3 py-1.5 border-none rounded-lg bg-gradient-to-br from-brand-light to-brand-dark text-white text-[12px] font-bold cursor-pointer" style={accent.primaryStyle} onClick={onPickDownloadPath}>폴더 선택</button>
-              {downloadPath && (
-                <button type="button" className={cn('px-3 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer border', isDark ? 'border-slate-600 bg-slate-800 text-slate-200' : accent.custom ? 'border-[var(--color-brand-dark)] bg-white text-[var(--color-brand-dark)]' : 'border-slate-200 bg-white text-slate-700')} onClick={onClearDownloadPath}>초기화</button>
-              )}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <span style={{ fontSize: 13, fontWeight: 600, color: isDark ? '#e2e8f0' : '#0f172a' }}>다른 이름으로 저장</span>
-              <button type="button" onClick={onToggleAskSaveAs} style={{ width: 48, height: 28, borderRadius: 14, border: 'none', background: askSaveAs ? toggleColor : (isDark ? '#475569' : '#e2e8f0'), cursor: 'pointer', position: 'relative' as const, padding: 0, flexShrink: 0 }} aria-pressed={askSaveAs}>
-                <span style={{ position: 'absolute' as const, top: 3, left: askSaveAs ? 23 : 3, width: 22, height: 22, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,0.2)' }} />
-              </button>
-            </div>
-            <div style={{ fontSize: 12, color: isDark ? '#94a3b8' : '#64748b' }}>켜면 파일을 받을 때마다 저장 위치를 고릅니다.</div>
-          </div>
-        )}
-
-        <div style={{ padding: '12px 14px', borderRadius: 10, background: isDark ? '#334155' : '#f8fafc', display: 'flex', flexDirection: 'column' as const, gap: 10 }}>
-          <h4 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: isDark ? '#e2e8f0' : '#0f172a' }}>업데이트</h4>
-          {!hasElectron ? (
-            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: isDark ? '#94a3b8' : '#64748b' }}>
-              업데이트 확인은 .dmg / .exe로 설치한 THIRA-ARTROBO 데스크톱 앱에서만 가능합니다.
-              브라우저(localhost)나 개발 서버 창에서는 표시되지 않습니다.
-            </p>
-          ) : !canCheckUpdates ? (
-            <div style={{ display: 'flex', flexDirection: 'column' as const, gap: 8 }}>
-              <span style={{ fontSize: 13, color: isDark ? '#94a3b8' : '#64748b' }}>
-                {appVersion ? `현재 버전 v${appVersion} (개발 모드)` : '버전 확인 중...'}
-              </span>
-              <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5, color: isDark ? '#94a3b8' : '#64748b' }}>
-                npm run dev:app 개발 창에서는 업데이트 확인이 불가합니다.
-                Applications에 설치한 THIRA-ARTROBO 앱을 실행하거나, 아래에서 릴리즈 페이지에서 .dmg를 받으세요.
-                (설치된 앱이 이미 실행 중이면 dev Electron 창이 열리지 않을 수 있습니다.)
-              </p>
-              <button
-                type="button"
-                className="self-start px-4 py-2 border-none rounded-lg bg-gradient-to-br from-brand-light to-brand-dark text-white text-[13px] font-semibold cursor-pointer"
-                style={accent.primaryStyle}
-                onClick={handleOpenReleasesPage}
-              >
-                GitHub 릴리즈 페이지
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column' as const, gap: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' as const, gap: 8 }}>
-                <span style={{ fontSize: 13, color: isDark ? '#94a3b8' : '#64748b' }}>
-                  {appVersion ? `현재 버전 v${appVersion}` : '버전 확인 중...'}
-                  {updateStatus === 'downloading' && updateVersion && ` · 새 버전 v${updateVersion} 다운로드 중`}
-                  {updateStatus === 'available' && updateVersion && ` · 새 버전 v${updateVersion} 다운로드 가능`}
-                  {updateStatus === 'ready' && updateVersion && ` · v${updateVersion} 설치 가능`}
-                  {updateStatus === 'latest' && ' · 최신 버전입니다'}
-                  {updateStatus === 'error' && updateError && ` · ${updateError}`}
-                </span>
-                {updateStatus !== 'ready' ? (
-                  <button type="button" className="px-4 py-2 border-none rounded-lg bg-gradient-to-br from-brand-light to-brand-dark text-white text-[13px] font-semibold cursor-pointer" style={accent.primaryStyle} disabled={updateStatus === 'checking'} onClick={() => void handleCheckForUpdates()}>
-                    {updateStatus === 'checking' ? '확인 중...' : '업데이트 확인'}
-                  </button>
-                ) : requiresManualInstall ? (
-                  <button type="button" className="px-4 py-2 border-none rounded-lg bg-[#16a34a] text-white text-[13px] font-semibold cursor-pointer" style={accent.primaryStyle} onClick={() => void handleOpenUpdateDownload()}>
-                    DMG 다운로드
-                  </button>
-                ) : (
-                  <button type="button" className="px-4 py-2 border-none rounded-lg bg-[#16a34a] text-white text-[13px] font-semibold cursor-pointer" style={accent.primaryStyle} onClick={() => void handleQuitAndInstall()}>
-                    지금 재시작하여 업데이트
-                  </button>
-                )}
-              </div>
-              {updateStatus === 'ready' && requiresManualInstall && (
-                <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5, color: isDark ? '#94a3b8' : '#64748b' }}>
-                  macOS는 코드 서명이 없어 자동 설치가 되지 않습니다. DMG를 받아 Applications 폴더의 THIRA-ARTROBO를 교체해 설치해 주세요.
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div style={{ padding: '12px 14px', borderRadius: 10, background: isDark ? '#334155' : '#f8fafc' }}>
-          <h4 style={{ margin: '0 0 8px', fontSize: 14, fontWeight: 700, color: isDark ? '#e2e8f0' : '#0f172a' }}>상태</h4>
-          <div style={{ display: 'flex', flexDirection: 'column' as const, gap: 2 }}>
-            {statusOptions.map((opt) => {
-              const isSelected = statusInput === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => void handleSetStatus(opt.id)}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 10,
-                    padding: '8px 10px', borderRadius: 8, border: 'none', cursor: 'pointer',
-                    background: isSelected ? (isDark ? 'rgba(23,23,23,0.12)' : accent.custom ? accent.theme.activeBg : 'rgba(23,23,23,0.06)') : 'transparent',
-                    width: '100%', textAlign: 'left' as const,
-                  }}
-                >
-                  <span style={{
-                    width: 16, height: 16, borderRadius: '50%', flexShrink: 0,
-                    border: `2px solid ${isSelected ? (accent.custom ? accent.theme.accent : '#0f172a') : (isDark ? '#64748b' : '#cbd5e1')}`,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  }}>
-                    {isSelected && <span style={{ width: 8, height: 8, borderRadius: '50%', background: accent.custom ? accent.theme.accent : '#0f172a', display: 'block' }} />}
-                  </span>
-                  {opt.id ? renderStatusIcon(opt.id, 18) : <span style={{ width: 18, height: 18, display: 'block' }} />}
-                  <span style={{ fontSize: 13, color: isDark ? '#cbd5e1' : '#334155', fontWeight: isSelected ? 700 : 500 }}>{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column' as const, gap: 8 }}>
-            <label style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#94a3b8' : '#64748b' }}>상태 메시지</label>
-            <input
-              value={statusNote}
-              onChange={(e) => onStatusNoteChange?.(e.target.value)}
-              placeholder="상태 메시지 입력"
-              maxLength={200}
-              className={cn('rounded-lg border px-3 py-2 text-[13px] font-medium outline-none', isDark ? 'border-slate-600 bg-slate-800 text-slate-100' : accent.custom ? 'border-[rgba(var(--color-brand-dark-rgb),0.3)] bg-white text-slate-900 focus:border-[var(--color-brand-dark)]' : 'border-slate-200 bg-white text-slate-900')}
-            />
-            <label style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#94a3b8' : '#64748b' }}>사내 내선번호</label>
-            <input
-              value={extensionInput}
-              onChange={(e) => onExtensionChange?.(e.target.value)}
-              placeholder="내선번호"
-              maxLength={30}
-              className={cn('rounded-lg border px-3 py-2 text-[13px] font-medium outline-none', isDark ? 'border-slate-600 bg-slate-800 text-slate-100' : accent.custom ? 'border-[rgba(var(--color-brand-dark-rgb),0.3)] bg-white text-slate-900 focus:border-[var(--color-brand-dark)]' : 'border-slate-200 bg-white text-slate-900')}
-            />
-            <label style={{ fontSize: 12, fontWeight: 700, color: isDark ? '#94a3b8' : '#64748b' }}>자리 전화번호</label>
-            <input
-              value={deskPhoneInput}
-              onChange={(e) => onDeskPhoneChange?.(e.target.value)}
-              placeholder="자리 전화번호"
-              maxLength={30}
-              className={cn('rounded-lg border px-3 py-2 text-[13px] font-medium outline-none', isDark ? 'border-slate-600 bg-slate-800 text-slate-100' : accent.custom ? 'border-[rgba(var(--color-brand-dark-rgb),0.3)] bg-white text-slate-900 focus:border-[var(--color-brand-dark)]' : 'border-slate-200 bg-white text-slate-900')}
-            />
-            <button
-              type="button"
-              onClick={onSaveStatusProfile}
-              className="self-start px-3 py-1.5 border-none rounded-lg bg-gradient-to-br from-brand-light to-brand-dark text-white text-[12px] font-bold cursor-pointer"
-              style={accent.primaryStyle}
-            >
-              메시지·내선·전화 저장
-            </button>
-          </div>
-        </div>
-
-        <div style={{ padding: '10px 12px', borderRadius: 10, background: isDark ? '#334155' : '#f8fafc', color: isDark ? '#94a3b8' : '#334155', fontSize: 13 }}>알림 상태: {notificationStatus}</div>
-
-        {hasElectron && <button type="button" className={cn('w-full px-4 py-3 border-none rounded-[10px] text-sm font-semibold cursor-pointer', isDark ? 'bg-slate-700 text-slate-200' : accent.custom ? 'bg-[rgba(var(--color-brand-dark-rgb),0.1)] text-[var(--color-brand-dark)] hover:bg-[rgba(var(--color-brand-dark-rgb),0.15)]' : 'bg-slate-100 text-slate-800')} onClick={onTestNotification}>알림 테스트</button>}
-        {!hasElectron && <button type="button" className={cn('w-full px-4 py-3 border-none rounded-[10px] text-sm font-semibold cursor-pointer', isDark ? 'bg-slate-700 text-slate-200' : accent.custom ? 'bg-[rgba(var(--color-brand-dark-rgb),0.1)] text-[var(--color-brand-dark)] hover:bg-[rgba(var(--color-brand-dark-rgb),0.15)]' : 'bg-slate-100 text-slate-800')} onClick={() => void onRequestNotificationPermission()}>알림 권한 요청</button>}
-        <button type="button" className={cn('w-full px-4 py-3 border-none rounded-[10px] text-sm font-semibold cursor-pointer text-[#c62828]', isDark ? 'bg-slate-700' : 'bg-slate-100')} onClick={onLogout}>로그아웃</button>
-        {onQuit && (
-          <button type="button" className={cn('w-full px-4 py-3 border-none rounded-[10px] text-sm font-semibold cursor-pointer', isDark ? 'bg-slate-700 text-slate-200' : accent.custom ? 'bg-[rgba(var(--color-brand-dark-rgb),0.1)] text-[var(--color-brand-dark)] hover:bg-[rgba(var(--color-brand-dark-rgb),0.15)]' : 'bg-slate-100 text-slate-800')} onClick={onQuit}>프로그램 종료</button>
-        )}
-      </div>
+      </section>
     </div>
-  );
+    <footer className="more-footer">
+      <button onClick={() => open('personal','about')} className="more-info"><Icon name="about"/><span>앱 정보</span><span className="more-version">ver. {props.appVersion || '웹'}</span></button>
+      <div className="more-session-actions">
+        <button onClick={props.onLogout} className="more-session-button more-logout"><Icon name="logout"/><span>로그아웃</span></button>
+        {props.onQuit && <button onClick={props.onQuit} className="more-session-button"><Icon name="quit"/><span>앱 종료</span></button>}
+      </div>
+    </footer>
+   </div>
+   </>}
+   {workspace && <dialog ref={dialog} onCancel={() => props.standalone ? window.close() : setWorkspace(null)} onClose={() => {if(!props.standalone) setWorkspace(null);}} className="settings-workspace p-0 border-0 rounded-2xl shadow-2xl backdrop:bg-black/30" style={{width:props.standalone ? '100vw' : 'min(1040px, calc(100vw - 32px))',height:props.standalone ? `calc(100dvh - ${titleBarInset}px)` : 'min(800px, calc(100dvh - 32px))',...(props.standalone ? {position:'fixed',top:titleBarInset,left:0,margin:0,borderRadius:0} as React.CSSProperties : {}),maxWidth:'none',maxHeight:'none',background:surface,color:ink}} aria-labelledby="settings-window-title">
+     <div className="h-full flex flex-col">
+      <header className="flex items-center border-b border-slate-300/40 px-6 py-4" style={props.standalone ? {WebkitAppRegion: 'drag'} as React.CSSProperties : undefined}><h2 id="settings-window-title" className="m-0 text-lg font-semibold">{workspace === 'admin' ? '관리자 설정' : '환경설정'}</h2><button autoFocus onClick={() => props.standalone ? window.close() : setWorkspace(null)} aria-label="설정 창 닫기" style={{WebkitAppRegion: 'no-drag'} as React.CSSProperties} className="ml-auto rounded-lg px-3 py-1 text-xl hover:bg-slate-400/10">×</button></header>
+      <div className="flex flex-1 min-h-0 flex-col sm:flex-row">
+       <nav aria-label="설정 분류" className="flex sm:flex-col gap-1 overflow-auto p-3 sm:w-48 sm:shrink-0 border-b sm:border-b-0 sm:border-r border-slate-300/30" style={{background:dark ? '#253142' : '#f6f7f9'}}>
+        {entries.map(([key,title]) => <button key={key} aria-current={selected[0]===key ? 'page' : undefined} onClick={() => setSection(key)} className="whitespace-nowrap text-left rounded-lg px-4 py-3 text-sm" style={{background:selected[0]===key ? (dark ? '#344663' : '#e8eefc') : 'transparent',color:selected[0]===key ? (dark ? '#a5c0ff' : '#315bb8') : muted,fontWeight:selected[0]===key ? 600 : 400}}>{title}</button>)}
+       </nav>
+       <main className="flex-1 min-w-0 overflow-auto p-5 sm:p-8"><h3 className="m-0 text-xl font-semibold">{selected[1]}</h3><p className="mt-2 mb-7 text-sm" style={{color:muted}}>{selected[2]}</p>
+        {selected[0] === 'audit' && props.user?.isAuditor ? <AuditSection isDark={dark}/> : workspace === 'admin' && props.user?.isAdmin ? <AdminSection key={selected[0]} isDark={dark} isNarrowLayout={props.isNarrowLayout} currentUserId={props.user.id} category={selected[0] as typeof admin[number][0]}/> : <SettingsContent {...props} section={selected[0]}/>}
+       </main>
+      </div>
+     </div>
+     <ToastProvider />
+   </dialog>}
+ </div>;
 }
-
 export default memo(SettingsPanel);

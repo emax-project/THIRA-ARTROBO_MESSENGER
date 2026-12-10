@@ -16,6 +16,8 @@ interface Window {
     notifyAppReady: () => void;
     sendDebugLog: (payload: unknown) => void;
     openSecondWindow: () => Promise<void>;
+    openPreferencesWindow?: (scope: 'personal' | 'admin', section: string) => Promise<void>;
+    onPreferencesNavigate?: (callback: (payload: {scope: 'personal' | 'admin'; section: string}) => void) => () => void;
     openChatWindow: (roomId: string) => Promise<void>;
     openKanbanWindow: (roomId: string) => Promise<void>;
     openGanttWindow: (roomId: string) => Promise<void>;

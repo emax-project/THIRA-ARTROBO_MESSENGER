@@ -119,7 +119,7 @@ function openChatWindow(roomId: string) {
   }
 }
 
-export default function Main() {
+export default function Main({ preferencesWindow = false }: {preferencesWindow?: boolean}) {
   const { roomId: selectedRoomId } = useParams<{ roomId?: string }>();
   const navigate = useNavigate();
   const token = useAuthStore((s) => s.token);
@@ -128,9 +128,9 @@ export default function Main() {
   // (최초 실행 시에만 기본 모바일 규격을 쓰고, 이후에는 메인 프로세스가 기억한 크기를 적용 — main.js 참고).
   // 창 자체는 계속 자유롭게 리사이즈 가능하므로, 조직도 편집 등 넓은 화면이 필요할 때 PC에서 드래그로 넓힐 수 있다.
   useEffect(() => {
-    if (!token || !window.electronAPI) return;
+    if (preferencesWindow || !token || !window.electronAPI) return;
     void window.electronAPI.setWindowUiMode?.('main');
-  }, [token]);
+  }, [token, preferencesWindow]);
   const user = useAuthStore((s) => s.user);
   const mustChangePassword = useAuthStore((s) => s.mustChangePassword);
   const setMustChangePassword = useAuthStore((s) => s.setMustChangePassword);
@@ -146,8 +146,21 @@ export default function Main() {
     window.electronAPI?.setTitleBarTheme?.(isDark);
   }, [isDark]);
 
+  useEffect(() => {
+    const refresh = (event: StorageEvent) => {
+      if (event.key === 'theme') void useThemeStore.persist.rehydrate();
+      if (event.key === 'auth') void useAuthStore.persist.rehydrate();
+      if (event.key === AWAY_MINUTES_KEY) {
+        const minutes = Number(event.newValue);
+        if (minutes > 0) setAwayMinutes(minutes);
+      }
+    };
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, []);
+
   // --- Layout state ---
-  const [activePanel, setActivePanel] = useState<'none' | 'notifications' | 'memo' | 'rooms' | 'schedule' | 'settings' | 'notepad'>('none');
+  const [activePanel, setActivePanel] = useState<'none' | 'notifications' | 'memo' | 'rooms' | 'schedule' | 'settings' | 'notepad'>(preferencesWindow ? 'settings' : 'none');
   const [searchQuery, setSearchQuery] = useState('');
   const [orgSearchField, setOrgSearchField] = useState<OrgSearchField>(() => {
     try {
@@ -168,7 +181,6 @@ export default function Main() {
   const [downloadPath, setDownloadPath] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState('');
   const [extensionInput, setExtensionInput] = useState('');
-  const [deskPhoneInput, setDeskPhoneInput] = useState('');
   const [notepadValue, setNotepadValue] = useState('');
   const [notepadSaveStatus, setNotepadSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const notepadTouchedRef = useRef(false);
@@ -250,7 +262,7 @@ export default function Main() {
     clearSnooze,
     toggleNotificationSound,
     toggleNotificationPopup,
-  } = useNotificationPrefs(showToast);
+  } = useNotificationPrefs(showToast, preferencesWindow);
   const {
     appVersion,
     canCheckUpdates,
@@ -274,7 +286,7 @@ export default function Main() {
   const queryClient = useQueryClient();
   myIdRef.current = myId;
   // 모바일 셸(maxWidth) 안에서는 항상 좁은 레이아웃으로 동작
-  const isNarrowLayout = true;
+  const isNarrowLayout = !preferencesWindow;
   const panelWrapStyle = useCallback((_maxWidth: number) => ({
     className: 'flex-1 flex flex-col min-h-0 w-full',
     style: { maxWidth: '100%' } as React.CSSProperties,
@@ -324,7 +336,7 @@ export default function Main() {
   const { data: folders = [] } = useQuery<Folder[]>({ queryKey: ['folders'], queryFn: foldersApi.list, enabled: !!myId });
   useSocketRelayHost();
   useMainSocket({
-    token,
+    token: preferencesWindow ? null : token,
     queryClient,
     myIdRef,
     recentTopicRoomRef,
@@ -627,12 +639,11 @@ export default function Main() {
         // 반드시 handleSetStatus를 호출해 DB에 '온라인' 문자열을 기록·브로드캐스트해야
         // 조직도에 온라인 상태 아이콘이 노출된다. (statusMessage가 null이면 아이콘 자체가
         // 표시되지 않으므로 "이미 온라인"으로 간주해 건너뛰면 안 됨)
-        setStatusInput('온라인');
+        setStatusInput(preferencesWindow ? (me.statusMessage || '온라인') : '온라인');
         setStatusNote(me.statusNote || '');
         setExtensionInput(me.extension || '');
-        setDeskPhoneInput(me.deskPhone || '');
         statusSyncedRef.current = true;
-        if (me.statusMessage !== '온라인') void handleSetStatus('온라인');
+        if (!preferencesWindow && me.statusMessage !== '온라인') void handleSetStatus('온라인');
       } catch (err) {
         console.error('Failed to sync my status:', err);
       }
@@ -681,6 +692,7 @@ export default function Main() {
 
   // 자리비움 자동 전환 (설정 분 동안 입력 없으면)
   useEffect(() => {
+    if (preferencesWindow) return;
     const minutes = awayMinutes;
     if (!minutes || minutes <= 0) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -709,7 +721,7 @@ export default function Main() {
       evs.forEach((e) => window.removeEventListener(e, onActivity));
     };
     // handleSetStatus is stable enough via closure; include statusInput for restore
-  }, [awayMinutes, statusInput]);
+  }, [awayMinutes, statusInput, preferencesWindow]);
 
   useEffect(() => {
     try { localStorage.setItem(AWAY_MINUTES_KEY, String(awayMinutes)); } catch { /* ignore */ }
@@ -741,6 +753,7 @@ export default function Main() {
   useEffect(() => {
     const api = window.electronAPI;
     if (!api) return;
+    if (preferencesWindow) return;
     const count = token ? totalUnreadCount : 0;
     const badgeText = count > 99 ? '99+' : String(count);
     if (api.platform === 'darwin' && api.setBadgeCount) {
@@ -754,11 +767,11 @@ export default function Main() {
     } else if (api.setBadgeCount) {
       api.setBadgeCount(count).catch(() => {});
     }
-  }, [token, totalUnreadCount]);
+  }, [token, totalUnreadCount, preferencesWindow]);
 
   // 알림 클릭 시 해당 채팅방으로 이동
   useEffect(() => {
-    if (!window.electronAPI?.onNavigateToRoom) return;
+    if (preferencesWindow || !window.electronAPI?.onNavigateToRoom) return;
     const unsubscribe = window.electronAPI.onNavigateToRoom((roomId: string) => {
       if (openChatRoomWindow(roomId)) return;
       setActivePanel('none');
@@ -866,7 +879,6 @@ export default function Main() {
       await usersApi.updateProfile({
         statusNote: statusNote.trim() || null,
         extension: extensionInput.trim() || null,
-        deskPhone: deskPhoneInput.trim() || null,
       });
       queryClient.invalidateQueries({ queryKey: ['org'] });
       useToastStore.getState().show('저장되었습니다', 'success');
@@ -1234,7 +1246,7 @@ export default function Main() {
           showPin
           pinned={alwaysOnTop}
           onTogglePin={() => { void handleToggleAlwaysOnTop(); }}
-          showSettings
+          showSettings={!preferencesWindow}
           onSettings={() => setActivePanel((p) => (p === 'settings' ? 'none' : 'settings'))}
         />
       )}
@@ -1246,12 +1258,12 @@ export default function Main() {
           showPin
           pinned={alwaysOnTop}
           onTogglePin={() => { void handleToggleAlwaysOnTop(); }}
-          showSettings
+          showSettings={!preferencesWindow}
           onSettings={() => setActivePanel((p) => (p === 'settings' ? 'none' : 'settings'))}
         />
       )}
       <div className="flex flex-1 flex-row min-h-0 min-w-0">
-        <LeftSidebar
+        {!preferencesWindow && <LeftSidebar
           isDark={isDark}
           activePanel={activePanel}
           setActivePanel={setActivePanel}
@@ -1273,7 +1285,7 @@ export default function Main() {
           onOpenExternalSite={handleOpenExternalSite}
           onOpenGroupware={handleOpenGroupware}
           onOpenMail={handleOpenMail}
-        />
+        />}
 
         <div className={cn('flex-1 min-h-0 min-w-0 flex flex-col', isDark ? 'bg-slate-900' : 'bg-white')}>
           <div className="flex-1 min-h-0 min-w-0 flex flex-col">
@@ -1406,6 +1418,7 @@ export default function Main() {
                 onDeleteEvent: handleDeleteEvent,
               }}
               settingsProps={{
+                standalone: preferencesWindow,
                 notificationsSnoozedUntil,
                 notificationSoundEnabled,
                 notificationPopupEnabled,
@@ -1432,8 +1445,6 @@ export default function Main() {
                 onStatusNoteChange: setStatusNote,
                 extensionInput,
                 onExtensionChange: setExtensionInput,
-                deskPhoneInput,
-                onDeskPhoneChange: setDeskPhoneInput,
                 onSaveStatusProfile: () => void handleSaveStatusProfile(),
                 awayMinutes,
                 onAwayMinutesChange: setAwayMinutes,

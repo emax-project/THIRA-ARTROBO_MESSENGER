@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware';
 import type { Socket } from 'socket.io-client';
 import { authApi, getBaseUrl, type User } from './api';
 import { clearSessionDate, getActiveToken, getStoredToken, markSessionToday, notifyNativeAuth, removeStoredToken, setStoredToken, setTrustedBaseUrl } from './utils/authSession';
-import type { OrgThemeId } from './utils/orgTheme';
+import { normalizeOrgThemeId, type OrgThemeId } from './utils/orgTheme';
 import { useScreenLockStore } from './utils/screenLock';
 
 type AuthState = {
@@ -89,9 +89,15 @@ export const useThemeStore = create<ThemeState>()(
       isDark: false,
       toggleDark: () => set((s) => ({ isDark: !s.isDark })),
       accentTheme: 'default',
-      setAccentTheme: (id) => set({ accentTheme: id }),
+      setAccentTheme: (id) => set({ accentTheme: normalizeOrgThemeId(id) }),
     }),
-    { name: 'theme' }
+    {
+      name: 'theme',
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<ThemeState> | undefined;
+        return { ...current, ...saved, accentTheme: normalizeOrgThemeId(saved?.accentTheme) };
+      },
+    }
   )
 );
 

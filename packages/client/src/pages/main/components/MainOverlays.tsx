@@ -497,7 +497,7 @@ export default function MainOverlays({
                 </div>
               </div>
 
-              {/* 연락 정보: 소속팀 · 휴대전화 · 자리 전화번호 · 이메일 · 회사 주소 · 내선번호 */}
+              {/* 연락 정보: 소속팀 · 휴대전화 · 이메일 · 회사 주소 · 내선번호 */}
               <div style={{ padding: '6px 20px 16px' }}>
                 {(() => {
                   const dash = '—';
@@ -533,16 +533,6 @@ export default function MainOverlays({
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={iconStyle} aria-hidden>
                           <rect x="7" y="2" width="10" height="20" rx="2" />
                           <line x1="12" y1="18" x2="12" y2="18.01" />
-                        </svg>
-                      ),
-                    },
-                    {
-                      key: 'deskPhone',
-                      label: '자리 전화번호',
-                      value: text(profileModalUser.deskPhone),
-                      icon: (
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={iconStyle} aria-hidden>
-                          <path d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 5 5L15 12l5 2v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4 5.2 2 2 0 0 1 6 3Z" />
                         </svg>
                       ),
                     },

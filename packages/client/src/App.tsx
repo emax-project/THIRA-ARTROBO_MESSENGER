@@ -289,6 +289,7 @@ export default function App() {
             </PrivateRoute>
           }
         />
+        <Route path="/preferences/:scope/:section" element={<PrivateRoute><ElectronSecondaryShell><Main preferencesWindow /></ElectronSecondaryShell></PrivateRoute>} />
         <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
           </Suspense>

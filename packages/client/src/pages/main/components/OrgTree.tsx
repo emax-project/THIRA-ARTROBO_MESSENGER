@@ -6,36 +6,20 @@ import { cn } from '../../../utils/cn';
 import { allOrgUsers, companyUsers, defaultOpenDepartmentIds, displayDepartmentUserCount, flattenDepartments, formatJobTitle } from '../../../utils/orgTree';
 import { getOrgTheme, type OrgThemeId } from '../../../utils/orgTheme';
 
-const ACTIVE_BLUE = '#5B8DEF';
-const INACTIVE_GRAY = '#c5c9d0';
 const FOLDER_BLUE = '#5B8DEF';
 
 function FolderIcon({ size = 15, active = true, activeColor }: { size?: number; active?: boolean; activeColor?: string }) {
-  const color = active ? (activeColor ?? FOLDER_BLUE) : INACTIVE_GRAY;
+  const color = activeColor ?? FOLDER_BLUE;
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill={color} aria-hidden style={{ flexShrink: 0 }}>
-      <path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
-    </svg>
-  );
-}
-
-function MobileIcon({ active }: { active: boolean }) {
-  const color = active ? ACTIVE_BLUE : INACTIVE_GRAY;
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <rect x="7" y="2" width="10" height="20" rx="2" />
-      <line x1="12" y1="18" x2="12" y2="18.01" />
-    </svg>
-  );
-}
-
-function DesktopIcon({ active }: { active: boolean }) {
-  const color = active ? ACTIVE_BLUE : INACTIVE_GRAY;
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <rect x="2" y="3" width="20" height="14" rx="2" />
-      <line x1="8" y1="21" x2="16" y2="21" />
-      <line x1="12" y1="17" x2="12" y2="21" />
+      {active ? (
+        <>
+          <path d="M3 5h6l2 2h9v3H6l-3 9V5Z" opacity="0.55" />
+          <path d="M6 11h17l-4 9H2l4-9Z" />
+        </>
+      ) : (
+        <path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
+      )}
     </svg>
   );
 }
@@ -54,6 +38,7 @@ function ExpandBox({ open, onClick, isDark }: { open: boolean; onClick: () => vo
           ? 'border-slate-500 bg-slate-800 text-slate-300'
           : 'border-slate-300 bg-white text-slate-600',
       )}
+      aria-expanded={open}
       aria-label={open ? '접기' : '펼치기'}
     >
       {open ? '−' : '+'}
@@ -189,6 +174,11 @@ function OrgUserRow({
   const mobileActive = devices ? !!devices.mobile : selfMobile;
   const isOnline = pcActive || mobileActive || onlineUserIds.has(String(u.id)) || (isMe && socketConnected);
   const jobLabel = formatJobTitle(u.jobTitle);
+  const contactLabels = [
+    u.extension?.trim() ? `내선 ${u.extension.trim()}` : '',
+  ].filter(Boolean);
+  const statusLabel = u.statusNote?.trim() || (u.statusMessage?.trim() && !hasStatusIcon(u.statusMessage) ? u.statusMessage.trim() : '');
+  const details = [statusLabel, ...contactLabels].filter(Boolean).join(' · ');
 
   const openContextMenu = (e: MouseEvent) => {
     e.preventDefault();
@@ -242,7 +232,7 @@ function OrgUserRow({
         )}
         <button
           type="button"
-          title="더블 클릭하면 대화창이 열립니다"
+          title={[`${jobLabel ? `[${jobLabel}]` : ''}${u.name}`, details, '더블 클릭하면 대화창이 열립니다'].filter(Boolean).join('\n')}
           className={cn(
             'min-w-0 flex-1 truncate border-none bg-transparent p-0 text-left text-[13px] cursor-pointer',
             isOnline
@@ -256,15 +246,12 @@ function OrgUserRow({
           {jobLabel ? `[${jobLabel}]` : ''}
           {u.name}
           {isMe ? ' (나)' : ''}
+          {details && (
+            <span className={cn('ml-1 text-[11px] font-normal', isDark ? 'text-slate-400' : 'text-slate-500')}>
+              ({details})
+            </span>
+          )}
         </button>
-        <span className="inline-flex shrink-0 items-center gap-0.5">
-          <span title={mobileActive ? '모바일 접속 중' : '모바일 오프라인'}>
-            <MobileIcon active={mobileActive} />
-          </span>
-          <span title={pcActive ? 'PC 접속 중' : 'PC 오프라인'}>
-            <DesktopIcon active={pcActive} />
-          </span>
-        </span>
         <FriendStar active={isFriend} isDark={isDark} onClick={() => onToggleFriend(u.id)} />
       </div>
     </li>
@@ -570,7 +557,7 @@ function OrgTree({
           return (
             <div key={group.id} className="mb-0.5">
               <div className="flex items-center gap-1.5 px-1 py-0.5">
-                <ExpandBox isDark={isDark} open={groupOpen} onClick={() => onToggleTree(groupKey)} />
+                {group.members.length > 0 ? <ExpandBox isDark={isDark} open={groupOpen} onClick={() => onToggleTree(groupKey)} /> : <span className="inline-block h-[14px] w-[14px] shrink-0" aria-hidden />}
                 <input
                   type="checkbox"
                   checked={allSelected}
@@ -578,7 +565,7 @@ function OrgTree({
                   className="h-3.5 w-3.5 cursor-pointer accent-brand"
                   style={useCustomAccent ? { accentColor: orgTheme.accent } : undefined}
                 />
-                <FolderIcon active={groupOpen} activeColor={groupOpen && useCustomAccent ? orgTheme.accent : undefined} />
+                <FolderIcon active={group.members.length > 0 && groupOpen} activeColor={useCustomAccent ? orgTheme.accent : undefined} />
                 <button
                   type="button"
                   onClick={() => onToggleTree(groupKey)}
@@ -712,7 +699,11 @@ function OrgTree({
             });
           }}
         >
-          <ExpandBox isDark={isDark} open={deptOpen} onClick={() => onToggleTree(deptKey)} />
+          {hasContent ? (
+            <ExpandBox isDark={isDark} open={deptOpen} onClick={() => onToggleTree(deptKey)} />
+          ) : (
+            <span className="inline-block h-[14px] w-[14px] shrink-0" aria-hidden />
+          )}
           <input
             type="checkbox"
             checked={deptAllSelected}
@@ -724,14 +715,14 @@ function OrgTree({
             style={useCustomAccent ? { accentColor: orgTheme.accent } : undefined}
           />
           <FolderIcon
-            active={deptOpen || isSelectedDept}
-            activeColor={(deptOpen || isSelectedDept) && useCustomAccent ? orgTheme.accent : undefined}
+            active={hasContent && deptOpen}
+            activeColor={useCustomAccent ? orgTheme.accent : undefined}
           />
           <button
             type="button"
             onClick={() => {
               onSelectDept(dept.id);
-              onToggleTree(deptKey);
+              if (hasContent) onToggleTree(deptKey);
             }}
             className={cn(
               'min-w-0 flex-1 truncate border-none bg-transparent p-0 text-left text-[13px] font-semibold cursor-pointer',
@@ -817,7 +808,7 @@ function OrgTree({
         return (
           <div key={company.id} className="mb-0.5">
             <div className="flex items-center gap-1.5 px-1 py-0.5">
-              <ExpandBox isDark={isDark} open={companyOpen} onClick={() => onToggleTree(companyKey)} />
+              {rootDepts.length > 0 ? <ExpandBox isDark={isDark} open={companyOpen} onClick={() => onToggleTree(companyKey)} /> : <span className="inline-block h-[14px] w-[14px] shrink-0" aria-hidden />}
               <input
                 type="checkbox"
                 checked={companyAllSelected}
@@ -828,7 +819,7 @@ function OrgTree({
                 className="h-3.5 w-3.5 cursor-pointer accent-brand"
                 style={useCustomAccent ? { accentColor: orgTheme.accent } : undefined}
               />
-              <FolderIcon active={companyOpen} activeColor={companyOpen && useCustomAccent ? orgTheme.accent : undefined} />
+              <FolderIcon active={rootDepts.length > 0 && companyOpen} activeColor={useCustomAccent ? orgTheme.accent : undefined} />
               <button
                 type="button"
                 onClick={() => onToggleTree(companyKey)}

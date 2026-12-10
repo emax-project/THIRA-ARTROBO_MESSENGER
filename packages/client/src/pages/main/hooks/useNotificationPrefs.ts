@@ -3,7 +3,7 @@ import { isNotificationPopupEnabled } from '../../../utils/notificationPopup';
 
 type ShowToast = (message: string, type?: 'info' | 'success' | 'error') => void;
 
-export function useNotificationPrefs(showToast: ShowToast) {
+export function useNotificationPrefs(showToast: ShowToast, secondaryWindow = false) {
   const [mutedRoomIds, setMutedRoomIds] = useState<Set<string>>(() => {
     try {
       const raw = localStorage.getItem('mutedRoomIds');
@@ -37,6 +37,16 @@ export function useNotificationPrefs(showToast: ShowToast) {
     }
   });
 
+  useEffect(() => {
+    const refresh = (event: StorageEvent) => {
+      if (event.key === 'notificationSoundEnabled') setNotificationSoundEnabled(event.newValue !== '0');
+      if (event.key === 'notificationPopupEnabled') setNotificationPopupEnabled(event.newValue !== '0');
+      if (event.key === 'notificationsSnoozedUntil') setNotificationsSnoozedUntil(Number(event.newValue) || 0);
+    };
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, []);
+
   const mutedRoomIdsRef = useRef<Set<string>>(mutedRoomIds);
   const notificationsSnoozedUntilRef = useRef<number>(notificationsSnoozedUntil);
   mutedRoomIdsRef.current = mutedRoomIds;
@@ -54,6 +64,7 @@ export function useNotificationPrefs(showToast: ShowToast) {
       } catch {
         // ignore
       }
+      if (secondaryWindow) return;
       showToast('알림 일시 중지가 해제되었습니다', 'info');
       try {
         const title = 'THIRA-ARTROBO';
@@ -68,7 +79,7 @@ export function useNotificationPrefs(showToast: ShowToast) {
       }
     }, remaining);
     return () => clearTimeout(t);
-  }, [notificationsSnoozedUntil, showToast]);
+  }, [notificationsSnoozedUntil, showToast, secondaryWindow]);
 
   const toggleMuteRoom = (roomId: string) => {
     setMutedRoomIds((prev) => {
