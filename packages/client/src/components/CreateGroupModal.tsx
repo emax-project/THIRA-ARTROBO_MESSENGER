@@ -407,7 +407,7 @@ export default function CreateGroupModal({ mode, onClose, onCreated, onTopicCrea
                       <li key={u.id} data-user-item data-user-name={u.name}>
                         <label className={cn(
                           'flex items-center gap-2.5 px-1.5 py-[7px] rounded-lg cursor-pointer transition-colors',
-                          selected.has(u.id) ? (isDark ? 'bg-[rgba(91,141,239,0.08)]' : 'bg-[rgba(91,141,239,0.06)]') : (isDark ? 'hover:bg-[#334155]' : 'hover:bg-[#f1f5f9]')
+                          selected.has(u.id) ? (isDark ? 'bg-[rgba(91,141,239,0.08)]' : 'bg-brand-dark/[0.06]') : (isDark ? 'hover:bg-[#334155]' : 'hover:bg-[#f1f5f9]')
                         )}>
                           <input
                             type="checkbox"

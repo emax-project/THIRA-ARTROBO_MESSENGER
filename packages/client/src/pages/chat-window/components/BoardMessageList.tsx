@@ -173,7 +173,7 @@ export default function BoardMessageList({
                 navigator.clipboard.writeText(str).then(() => showToast('복사되었습니다.', 'success'));
               }
             }}
-            className={cn('text-[11px] py-1 px-2.5 mb-1.5 rounded-md cursor-pointer inline-block', isDark ? 'bg-blue-500/15 text-blue-200' : 'bg-blue-500/10 text-blue-600')}
+            className={cn('text-[11px] py-1 px-2.5 mb-1.5 rounded-md cursor-pointer inline-block', isDark ? 'bg-blue-500/15 text-blue-200' : 'bg-brand-dark/10 text-brand-dark')}
             title="클릭하여 복사"
           >
             📍 {[m.contextFilePath, m.contextLine ? `:${m.contextLine}` : null, m.contextBranch ? ` (${m.contextBranch})` : null].filter(Boolean).join('')}
@@ -216,7 +216,7 @@ export default function BoardMessageList({
                   className={cn(
                     'border rounded-xl py-0.5 px-2 text-[13px] cursor-pointer flex items-center gap-1',
                     myId && r.userIds.includes(myId)
-                      ? (isDark ? 'border-blue-400 bg-blue-400/15' : 'border-blue-600 bg-blue-600/10')
+                      ? (isDark ? 'border-blue-400 bg-blue-400/15' : 'border-brand-dark bg-brand-dark/10')
                       : (isDark ? 'border-slate-600 bg-transparent' : 'border-slate-200 bg-transparent'),
                   )}
                 >
@@ -277,7 +277,7 @@ export default function BoardMessageList({
                           className={cn(
                             'border rounded-lg py-0.5 px-1.5 text-[11px] cursor-pointer flex items-center gap-1',
                             myId && r.userIds.includes(myId)
-                              ? (isDark ? 'border-blue-400 bg-blue-400/15' : 'border-blue-600 bg-blue-600/10')
+                              ? (isDark ? 'border-blue-400 bg-blue-400/15' : 'border-brand-dark bg-brand-dark/10')
                               : (isDark ? 'border-slate-600 bg-transparent' : 'border-slate-200 bg-transparent'),
                           )}
                         >

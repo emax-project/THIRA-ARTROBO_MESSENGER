@@ -148,7 +148,6 @@ export default function Main({ preferencesWindow = false }: {preferencesWindow?:
 
   useEffect(() => {
     const refresh = (event: StorageEvent) => {
-      if (event.key === 'theme') void useThemeStore.persist.rehydrate();
       if (event.key === 'auth') void useAuthStore.persist.rehydrate();
       if (event.key === AWAY_MINUTES_KEY) {
         const minutes = Number(event.newValue);

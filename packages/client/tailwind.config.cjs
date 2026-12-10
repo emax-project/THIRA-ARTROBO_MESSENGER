@@ -8,10 +8,10 @@ module.exports = {
     extend: {
       colors: {
         brand: {
-          DEFAULT: '#74A0FF',
-          light: '#7CA5FF',
-          dark: '#5B8DEF',
-          'dark-hover': '#4a7bd9',
+          DEFAULT: 'var(--ui-brand, #74A0FF)',
+          light: 'var(--ui-brand-light, #7CA5FF)',
+          dark: 'var(--ui-brand-dark, #5B8DEF)',
+          'dark-hover': 'var(--ui-brand-hover, #4a7bd9)',
         },
         pastel: {
           purple: '#dbeafe',

@@ -63,7 +63,7 @@ export default function RoomSettingsModal({ room, onClose, onUpdated }: Props) {
         className={cn(
           'flex-1 flex items-center gap-2 p-3 rounded-[10px] border-2 cursor-pointer',
           selected
-            ? cn(isDark ? 'border-blue-400 bg-blue-400/10' : 'border-blue-600 bg-blue-600/[0.06]')
+            ? cn(isDark ? 'border-blue-400 bg-blue-400/10' : 'border-brand-dark bg-brand-dark/[0.06]')
             : cn(isDark ? 'border-slate-700' : 'border-slate-200', 'bg-transparent'),
         )}
       >

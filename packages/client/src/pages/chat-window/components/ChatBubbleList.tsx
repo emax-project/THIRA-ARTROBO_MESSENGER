@@ -490,7 +490,7 @@ const ChatBubbleList = forwardRef<ChatBubbleListHandle, ChatBubbleListProps>(fun
                     className={cn(
                       'border rounded-xl py-0.5 px-2 text-[13px] cursor-pointer flex items-center gap-1',
                       myId && r.userIds.includes(myId)
-                        ? (isDark ? 'border-blue-400 bg-blue-400/15' : 'border-blue-600 bg-blue-600/10')
+                        ? (isDark ? 'border-blue-400 bg-blue-400/15' : 'border-brand-dark bg-brand-dark/10')
                         : (isDark ? 'border-slate-600 bg-transparent' : 'border-slate-200 bg-transparent'),
                     )}
                   >

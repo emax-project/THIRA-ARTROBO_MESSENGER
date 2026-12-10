@@ -31,9 +31,9 @@ export const uiSpacing = {
 } as const;
 
 /** 로고 톤: Deep Blue (#74A0FF, #7CA5FF) */
-const BRAND_PRIMARY = '#74A0FF';
-const BRAND_PRIMARY_DEEP = '#5B8DEF';
-const BRAND_GRADIENT = 'linear-gradient(135deg, #7CA5FF 0%, #5B8DEF 100%)';
+const BRAND_PRIMARY = 'var(--ui-brand, #74A0FF)';
+const BRAND_PRIMARY_DEEP = 'var(--ui-brand-dark, #5B8DEF)';
+const BRAND_GRADIENT = 'linear-gradient(135deg, var(--ui-brand-light, #7CA5FF) 0%, var(--ui-brand-dark, #5B8DEF) 100%)';
 
 /** 푸른색 톤: slate 기반 (blue-gray) */
 export function getThemeTokens(isDark: boolean): UIThemeTokens {
