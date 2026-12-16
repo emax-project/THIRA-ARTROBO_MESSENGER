@@ -76,7 +76,7 @@ export function useUpdateManager({ hasElectron, electronPlatform, activePanel, s
   const handleOpenReleasesPage = () => {
     // THIRA-ARTROBO 빌드는 THIRA-ARTROBO_MESSENGER 저장소에 릴리즈된다 (공개 MESSAGE 저장소가
     // 아님 — 거기엔 이 설치파일이 없어 페이지가 비어 보임).
-    window.electronAPI?.openExternal?.('https://github.com/emax-project/THIRA-ARTROBO_MESSENGER/releases/latest');
+    window.electronAPI?.openExternal?.('https://github.com/emax-project/THIRA-ARTROBO_MESSENGER_RELEASES/releases/latest');
   };
 
   const handleQuitAndInstall = async () => {

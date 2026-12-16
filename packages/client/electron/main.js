@@ -512,11 +512,14 @@ function safeCheckForUpdates() {
 // THIRA-ARTROBO 빌드는 THIRA-ARTROBO_MESSENGER 저장소에 릴리즈된다 (build.publish와 동일한 저장소 —
 // 공개 MESSAGE 저장소를 가리키면 설치파일이 없어 404가 난다. 과거 자동 업데이트 피드 자체는
 // 고쳤지만, 이 수동 다운로드 링크는 그때 같이 안 고쳐져 있었음).
-const RELEASE_DOWNLOAD_BASE = 'https://github.com/emax-project/THIRA-ARTROBO_MESSENGER/releases/download';
+// 설치파일은 소스 저장소(비공개)가 아니라 배포 전용 공개 저장소에 릴리즈된다 (build.publish와 동일).
+// 비공개 저장소의 Release 파일은 로그인 없이 받을 수 없어 직원 PC에서 404가 나기 때문.
+const RELEASES_REPO_URL = 'https://github.com/emax-project/THIRA-ARTROBO_MESSENGER_RELEASES';
+const RELEASE_DOWNLOAD_BASE = `${RELEASES_REPO_URL}/releases/download`;
 
 function getReleaseDownloadUrl(version) {
   const v = String(version || '').replace(/^v/, '');
-  if (!v) return 'https://github.com/emax-project/THIRA-ARTROBO_MESSENGER/releases/latest';
+  if (!v) return `${RELEASES_REPO_URL}/releases/latest`;
   if (process.platform === 'darwin') {
     const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
     return `${RELEASE_DOWNLOAD_BASE}/v${v}/THIRA-ARTROBO-${v}-${arch}.dmg`;
@@ -524,7 +527,7 @@ function getReleaseDownloadUrl(version) {
   if (process.platform === 'win32') {
     return `${RELEASE_DOWNLOAD_BASE}/v${v}/THIRA-ARTROBO-Setup-${v}.exe`;
   }
-  return `https://github.com/emax-project/THIRA-ARTROBO_MESSENGER/releases/tag/v${v}`;
+  return `${RELEASES_REPO_URL}/releases/tag/v${v}`;
 }
 
 // 창별 show 핸들러 (Map으로 관리, win 객체에 프로퍼티 직접 부착보다 안전)
