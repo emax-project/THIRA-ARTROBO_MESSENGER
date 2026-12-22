@@ -1,23 +1,24 @@
 import { clearSessionDate, getActiveToken, removeStoredToken } from './utils/authSession';
 import { evaluateFilePolicy } from './utils/filePolicy';
 
-// 빈 문자열이면 같은 origin 사용(배포 시 같은 서버에서 API·웹 서빙), 없으면 로컬 개발용
-/** 거래처 사외 기본 API (175.123.252.228:3001 → Caddy 리버스 프록시 → 192.168.123.210:3001, HTTPS) */
-const DEFAULT_BASE =
-  import.meta.env.VITE_API_URL === '' ? '' : (import.meta.env.VITE_API_URL || 'http://175.123.252.228:3001');
-
 const API_URL_KEY = 'emax_api_url';
+const LEGACY_BASE = 'http://175.123.252.228:3001';
+const HTTPS_BASE = 'https://msg.thiraartrobo.com';
+
+// 빈 문자열은 같은 오리진을 사용한다. 이전 배포 환경의 주소도 HTTPS로 전환한다.
+const configuredBase = import.meta.env.VITE_API_URL ?? HTTPS_BASE;
+const DEFAULT_BASE = configuredBase === LEGACY_BASE ? HTTPS_BASE : configuredBase;
 
 /** 런타임에 설정한 서버 주소가 있으면 사용, 없으면 빌드 시 기본값 */
 export function getBaseUrl(): string {
   if (typeof window === 'undefined') return DEFAULT_BASE;
-  const envBase =
-    import.meta.env.VITE_API_URL === ''
-      ? ''
-      : (import.meta.env.VITE_API_URL || DEFAULT_BASE);
   // dev: .env의 API 주소 우선 (localStorage 원격 주소 → 신규 API 404 방지)
   const saved = import.meta.env.DEV ? null : localStorage.getItem(API_URL_KEY);
-  const base = saved || envBase;
+  let base = saved || DEFAULT_BASE;
+  if (saved?.replace(/\/$/, '') === LEGACY_BASE) {
+    base = HTTPS_BASE;
+    localStorage.setItem(API_URL_KEY, base);
+  }
   // Vite dev(5173)에서 로컬 서버(3001) 사용 시: 프록시 경유로 CORS 회피
   const origin = window.location?.origin || '';
   if (origin.includes('5173') && (base === 'http://localhost:3001' || base === 'http://127.0.0.1:3001')) {
